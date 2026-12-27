@@ -1,0 +1,2586 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OCTOPUS INVADERS</title>
+  <style>
+/* css/styles.css — Fullscreen canvas, hidden cursor during gameplay, no-select, overflow hidden */
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: #0D1117;
+  user-select: none;
+  -webkit-user-select: none;
+  -ms-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+canvas#game-canvas {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  background: #0D1117;
+  cursor: default;
+  touch-action: none;
+}
+
+/* Cursor hidden during gameplay (body.playing is toggled by game.js) */
+body.playing canvas#game-canvas {
+  cursor: none;
+}
+
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+  <!-- Single-file standalone build: modules inlined in dependency order config > audio > particles > background > enemies > player > ui > game -->
+  <script>
+/**
+ * config.js — Central tuning table for OCTOPUS INVADERS.
+ * Responsibility: color palette, speeds, enemy stats, sizes, wave/boss/unleash/UI constants.
+ * Edit values here to tune gameplay without touching logic.
+ */
+const CONFIG = {
+  // ── Canvas / global ─────────────────────────────
+  background: '#0D1117',
+  maxParticles: 900,
+
+  // ── Neon cyberpunk palette ──────────────────────
+  palette: {
+    cyan: '#4ECDC4',
+    pink: '#FF4FA3',
+    blue: '#3A86FF',
+    purple: '#A855F7',
+    green: '#3BFF7A',
+    gold: '#FFD166',
+    white: '#FFFFFF',
+    body: '#2A2F3A',
+    bodyDark: '#1B2029',
+    eye: '#0B0F1A',
+    rainbow: ['#FF4FA3', '#FFD166', '#3BFF7A', '#4ECDC4', '#3A86FF', '#A855F7'],
+    engine: ['#FFB347', '#FFD166', '#FF7A1A'],
+  },
+
+  // ── Player / ship ───────────────────────────────
+  player: {
+    lerpFactor: 0.35,          // mouse tracking smoothing (do not drop below 0.2)
+    shipRadius: 18,            // collision radius of ship core
+    contactBuffer: 30,         // extra buffer for player-enemy contact collision
+    maxHealth: 100,
+    contactDamage: 15,
+    inkDamage: 8,
+    tentacleDamage: 10,
+    fireIntervalMs: 90,        // rapid fire cadence (hold left click)
+    bankAngle: 0.16,           // radians tilt when moving sideways
+    bankFrames: 3,             // tilt animation frames
+    startYOffset: 0.72,        // ship starts at 72% of screen height
+    glow: { t1: '#4ECDC4', t2: '#3BFF7A', t3: '#FFD166', t4: '#FFFFFF' },
+  },
+
+  // ── Bullets ─────────────────────────────────────
+  bullets: {
+    speeds: { 1: 8, 2: 10, 3: 12, 4: 14 }, // px per 60fps-frame equivalent
+    width: 4,                // collision radius = bullet width
+    damage: 10,
+    missileDamage: 12,
+    beamDamage: 15,
+    beamWidth: 14,
+    trailInterval: 1,        // spawn trail particle every N frames
+    life: 2.2,               // seconds before despawn
+    homingTurn: 0.12,        // rad per frame toward nearest enemy
+  },
+
+  // ── Enemy stats & sizes ─────────────────────────
+  enemies: {
+    sizes: { small: 36, medium: 48, baby: 20, boss: 150 },
+    small: { hp: 30, speed: 2.2, score: 10, sineAmp: 46, sineFreq: 0.035, color: '#FF4FA3' },
+    medium: { hp: 60, speed: 1.4, score: 25, inkInterval: 2.4, inkSpeed: 3.2, inkSize: 12, color: '#3A86FF' },
+    baby: { hp: 10, speed: 4.6, score: 8, zigzag: 0.9, color: '#4ECDC4' },
+    boss: {
+      hp: 600, speed: 1.2, score: 250, hoverY: 150,
+      inkInterval: 0.55, inkSpeed: 3.0, inkSize: 14, color: '#A855F7',
+      phases: 3, tentacleReach: 140,
+    },
+    hitFlashFrames: 3,
+    contactCooldown: 1.0,    // seconds between contact damage ticks per enemy
+    levelSpeedScale: 0.12,   // speed grows per level
+    inkBlobRadius: 6,        // collision radius for ink blobs (size/2)
+  },
+
+  // ── Waves & levels ──────────────────────────────
+  waves: {
+    wavesPerLevel: 2,
+    baseCount: 3,
+    countPerLevel: 2,
+    maxCount: 14,
+    staggerMs: 140,
+    rushCount: 6,            // mini-swarm before boss wave
+    rushDelayMs: 900,        // boss spawns after mini-swarm starts
+    levelClearDelayMs: 700,
+  },
+
+  // ── Boss ────────────────────────────────────────
+  boss: {
+    everyLevels: 5,
+    phaseThresholds: [0.66, 0.33], // hp fraction boundaries for phases 2 and 3
+    barWidth: 420,
+    barHeight: 16,
+    barY: 72,
+  },
+
+  // ── Upgrade tiers ───────────────────────────────
+  upgrades: {
+    everyLevels: 3,
+    maxTier: 4,
+    spreadPerLevel: 0.012,   // extra spread radians per level
+    tierSpread: { 1: 0.0, 2: 0.0, 3: 0.18, 4: 0.24 },
+  },
+
+  // ── Unleash mode ────────────────────────────────
+  unleash: {
+    duration: 5,             // seconds
+    multiplier: 3,
+    orbSize: 22,
+    orbSpeed: 1.2,
+    orbDropChance: 1,        // medium/boss always drop orb
+    ringRadiusStart: 46,
+    ringRadiusEnd: 16,
+    beamCount: 5,
+    beamSpread: 0.42,
+    chainRadius: 90,         // chain reaction explosion radius
+    chainDamage: 25,
+    chainDepth: 3,
+  },
+
+  // ── Particles ───────────────────────────────────
+  particles: {
+    engineTrailLife: 0.32,
+    bulletTrailLife: 0.16,
+    sparkLife: 0.2,
+    inkLife: 0.7,
+    explosionLife: 0.55,
+    dustLife: 0.8,
+    sparkleLife: 0.45,
+  },
+
+  // ── Background parallax ─────────────────────────
+  background: {
+    stars: { count: 170, speedMin: 0.5, speedMax: 2.2, depth: 0.15 },
+    nebula: { count: 7, speedMin: 0.6, speedMax: 1.4, depth: 0.35 },
+    planets: {
+      farCount: 5, nearCount: 4,
+      farSizeMin: 20, farSizeMax: 40, farOpacity: 0.4, farSpeedMin: 0.1, farSpeedMax: 0.2,
+      nearSizeMin: 60, nearSizeMax: 100, nearOpacity: 1.0, nearSpeedMin: 0.5, nearSpeedMax: 0.8,
+      depth: 0.6,
+    },
+    comets: { spawnEvery: 5.5, speedMin: 3.0, speedMax: 6.0, depth: 0.8, streakLen: 90 },
+  },
+
+  // ── UI ──────────────────────────────────────────
+  ui: {
+    font: '20px monospace',
+    hudY: 40,
+    padding: 20,
+    titleFont: 'bold 56px monospace',
+    healthBarWidth: 280,
+    healthBarHeight: 14,
+    healthBarBottomOffset: 34,
+    unleashBarHeight: 8,
+    comboMax: 30,
+  },
+
+  // ── Screen shake / flash ────────────────────────
+  shake: {
+    base: 3,
+    perSize: 0.12,           // shake magnitude = base + enemySize * perSize
+    decay: 0.9,              // multiplier per frame-ish
+    max: 26,
+    gameover: 18,
+  },
+  flash: { playerHitAlpha: 0.35, decay: 0.92 },
+};
+
+
+/**
+ * audio.js — Procedural Web Audio sounds (no external files).
+ * Responsibility: laser pew, explosions, powerup chime, unleash drone, boss warning alarm,
+ * boss music, ambient space hum, and hit noise bursts. All sounds are synthesized at runtime.
+ */
+class AudioSys {
+  constructor() {
+    this.ac = null;
+    this.master = null;
+    this.noiseBuf = null;
+    this.unleashNodes = [];
+    this.bossMusicTimer = null;
+  }
+
+  /** Create the AudioContext lazily on the first user gesture (click). */
+  init() {
+    if (this.ac) {
+      if (this.ac.state === 'suspended') this.ac.resume();
+      return;
+    }
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    this.ac = new Ctx();
+    if (this.ac.state === 'suspended') this.ac.resume();
+    this.master = this.ac.createGain();
+    this.master.gain.value = 0.55;
+    this.master.connect(this.ac.destination);
+    this.noiseBuf = this._makeNoiseBuffer(1.2);
+    this._startAmbient();
+  }
+
+  _makeNoiseBuffer(sec) {
+    const sr = this.ac.sampleRate;
+    const len = Math.max(1, Math.floor(sr * sec));
+    const buf = this.ac.createBuffer(1, len, sr);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    return buf;
+  }
+
+  /** Short oscillator sweep — laser pew. */
+  laser(tier) {
+    if (!this.ac) return;
+    const t = this.ac.currentTime;
+    const osc = this.ac.createOscillator();
+    const g = this.ac.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(880 + (tier || 1) * 120, t);
+    osc.frequency.exponentialRampToValueAtTime(260, t + 0.12);
+    g.gain.setValueAtTime(0.16, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+    osc.connect(g);
+    g.connect(this.master);
+    osc.start(t);
+    osc.stop(t + 0.14);
+  }
+
+  /** Short noise burst when a bullet hits an enemy. */
+  hit() {
+    if (!this.ac) return;
+    const t = this.ac.currentTime;
+    const src = this.ac.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.loop = true;
+    const hp = this.ac.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 1200;
+    const g = this.ac.createGain();
+    g.gain.setValueAtTime(0.10, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(this.master);
+    src.start(t);
+    src.stop(t + 0.07);
+  }
+
+  /** Noise burst + low rumble; duration and volume scale with enemy size. */
+  explosion(size) {
+    if (!this.ac) return;
+    const t = this.ac.currentTime;
+    const dur = 0.18 + size * 0.004;
+    const peak = Math.min(0.35, 0.12 + size * 0.0015);
+
+    const src = this.ac.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.loop = true;
+    const lp = this.ac.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(600 + size * 4, t);
+    lp.frequency.exponentialRampToValueAtTime(120, t + dur);
+    const ng = this.ac.createGain();
+    ng.gain.setValueAtTime(peak, t);
+    ng.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(lp);
+    lp.connect(ng);
+    ng.connect(this.master);
+    src.start(t);
+    src.stop(t + dur);
+
+    const osc = this.ac.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(95, t);
+    osc.frequency.exponentialRampToValueAtTime(38, t + dur);
+    const og = this.ac.createGain();
+    og.gain.setValueAtTime(peak * 0.8, t);
+    og.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    osc.connect(og);
+    og.connect(this.master);
+    osc.start(t);
+    osc.stop(t + dur);
+  }
+
+  /** Ascending chime when an unleash orb is collected. */
+  powerup() {
+    if (!this.ac) return;
+    const t = this.ac.currentTime;
+    const notes = [520, 780, 1040, 1560];
+    notes.forEach((f, i) => {
+      const osc = this.ac.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = f;
+      const g = this.ac.createGain();
+      const s = t + i * 0.07;
+      g.gain.setValueAtTime(0.001, s);
+      g.gain.linearRampToValueAtTime(0.16, s + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, s + 0.18);
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(s);
+      osc.stop(s + 0.2);
+    });
+  }
+
+  /** Bass drone while UNLEASH mode is active. */
+  unleashStart() {
+    if (!this.ac) return;
+    this.unleashStop();
+    const t = this.ac.currentTime;
+    const osc = this.ac.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.value = 55;
+    const osc2 = this.ac.createOscillator();
+    osc2.type = 'sine';
+    osc2.frequency.value = 110;
+    const lp = this.ac.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 220;
+    const g = this.ac.createGain();
+    g.gain.setValueAtTime(0.0, t);
+    g.gain.linearRampToValueAtTime(0.18, t + 0.08);
+    osc.connect(lp);
+    osc2.connect(lp);
+    lp.connect(g);
+    g.connect(this.master);
+    osc.start(t);
+    osc2.start(t);
+    this.unleashNodes = [osc, osc2, lp, g];
+  }
+
+  unleashStop() {
+    if (!this.unleashNodes || !this.ac) return;
+    const t = this.ac.currentTime;
+    const g = this.unleashNodes[3];
+    try {
+      g.gain.cancelScheduledValues(t);
+      g.gain.setValueAtTime(g.gain.value, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+    } catch (e) {}
+    for (const n of this.unleashNodes) {
+      if (n.stop) { try { n.stop(t + 0.16); } catch (e) {} }
+      if (n.disconnect) { try { n.disconnect(); } catch (e) {} }
+    }
+    this.unleashNodes = [];
+  }
+
+  /** Two-tone boss warning alarm. */
+  bossWarning() {
+    if (!this.ac) return;
+    const t = this.ac.currentTime;
+    for (let i = 0; i < 4; i++) {
+      const osc = this.ac.createOscillator();
+      osc.type = 'square';
+      osc.frequency.value = i % 2 === 0 ? 880 : 660;
+      const g = this.ac.createGain();
+      const s = t + i * 0.16;
+      g.gain.setValueAtTime(0.001, s);
+      g.gain.linearRampToValueAtTime(0.14, s + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, s + 0.12);
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(s);
+      osc.stop(s + 0.13);
+    }
+  }
+
+  /** Pulsing bass loop while the boss is alive. */
+  bossMusicStart() {
+    if (!this.ac || this.bossMusicTimer) return;
+    const pulse = () => {
+      if (!this.ac) return;
+      const t = this.ac.currentTime;
+      const osc = this.ac.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(72, t);
+      osc.frequency.exponentialRampToValueAtTime(48, t + 0.32);
+      const g = this.ac.createGain();
+      g.gain.setValueAtTime(0.16, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(t);
+      osc.stop(t + 0.36);
+
+      const osc2 = this.ac.createOscillator();
+      osc2.type = 'sine';
+      osc2.frequency.value = 144;
+      const g2 = this.ac.createGain();
+      g2.gain.setValueAtTime(0.08, t);
+      g2.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+      osc2.connect(g2);
+      g2.connect(this.master);
+      osc2.start(t);
+      osc2.stop(t + 0.32);
+    };
+    pulse();
+    this.bossMusicTimer = setInterval(pulse, 380);
+  }
+
+  bossMusicStop() {
+    if (this.bossMusicTimer) {
+      clearInterval(this.bossMusicTimer);
+      this.bossMusicTimer = null;
+    }
+  }
+
+  /** Very subtle ambient space hum, started once on init. */
+  _startAmbient() {
+    const t = this.ac.currentTime;
+    const osc = this.ac.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = 55;
+    const g = this.ac.createGain();
+    g.gain.value = 0.025;
+    osc.connect(g);
+    g.connect(this.master);
+    osc.start(t);
+
+    const osc2 = this.ac.createOscillator();
+    osc2.type = 'sine';
+    osc2.frequency.value = 82;
+    const g2 = this.ac.createGain();
+    g2.gain.value = 0.015;
+    osc2.connect(g2);
+    g2.connect(this.master);
+    osc2.start(t);
+
+    const src = this.ac.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.loop = true;
+    const lp = this.ac.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 320;
+    const g3 = this.ac.createGain();
+    g3.gain.value = 0.012;
+    src.connect(lp);
+    lp.connect(g3);
+    g3.connect(this.master);
+    src.start(t);
+  }
+}
+
+
+/**
+ * particles.js — Full particle system for OCTOPUS INVADERS.
+ * Responsibility: explosions (green core + rainbow dust), ink splatter, engine trails,
+ * bullet trails, hit sparks, dust clouds, powerup sparkles. particles.draw(ctx) must be
+ * called from the main draw loop.
+ */
+class ParticleSystem {
+  constructor(max) {
+    this.particles = [];
+    this.max = max || CONFIG.maxParticles;
+  }
+
+  spawn(p) {
+    if (this.particles.length >= this.max) this.particles.shift();
+    p.maxLife = p.life;
+    this.particles.push(p);
+  }
+
+  /** Orange-yellow thruster exhaust behind the ship (called every frame in player.update). */
+  spawnEngineTrail(x, y) {
+    const colors = CONFIG.palette.engine;
+    const color = colors[Math.floor(Math.random() * colors.length)];
+    this.spawn({
+      x, y,
+      vx: (Math.random() - 0.5) * 0.6,
+      vy: 1.2 + Math.random() * 1.8,
+      life: CONFIG.particles.engineTrailLife * (0.7 + Math.random() * 0.5),
+      size: 2 + Math.random() * 2,
+      color, kind: 'trail', glow: 4,
+    });
+  }
+
+  /** Tiny trail particle matching bullet color (called in game.js bullet update loop). */
+  spawnBulletTrail(x, y, color) {
+    this.spawn({
+      x, y,
+      vx: (Math.random() - 0.5) * 0.2,
+      vy: (Math.random() - 0.5) * 0.2,
+      life: CONFIG.particles.bulletTrailLife,
+      size: 2,
+      color, kind: 'trail', glow: 3,
+    });
+  }
+
+  /** White/yellow sparks at the impact point (3–5 short-lived particles). */
+  spawnSparks(x, y, count) {
+    const n = count || 4;
+    for (let i = 0; i < n; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 1.5 + Math.random() * 3.0;
+      this.spawn({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        life: CONFIG.particles.sparkLife * (0.6 + Math.random() * 0.5),
+        size: 2 + Math.random() * 1.5,
+        color: Math.random() < 0.5 ? CONFIG.palette.white : CONFIG.palette.gold,
+        kind: 'spark', glow: 6,
+      });
+    }
+  }
+
+  /** Ink splatter on enemy death; color matches the enemy type. */
+  spawnInkSplatter(x, y, color, size) {
+    const n = 10 + Math.floor(size / 6);
+    for (let i = 0; i < n; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 1.0 + Math.random() * 4.0;
+      this.spawn({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        life: CONFIG.particles.inkLife * (0.6 + Math.random() * 0.6),
+        size: Math.min(9, 3 + Math.random() * (size / 12)),
+        color, kind: 'ink', gravity: 0.15, drag: 0.96,
+      });
+    }
+  }
+
+  /** Soft dust cloud particles. */
+  spawnDustCloud(x, y, color, count) {
+    const n = count || 6;
+    for (let i = 0; i < n; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 0.5 + Math.random() * 1.2;
+      this.spawn({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        life: CONFIG.particles.dustLife * (0.7 + Math.random() * 0.5),
+        size: 6 + Math.random() * 8,
+        color, kind: 'dust', drag: 0.94,
+      });
+    }
+  }
+
+  /** Explosion: green core burst + rainbow dust particles that scatter and fade. */
+  spawnExplosion(x, y, size) {
+    // Green core burst
+    const coreCount = 6 + Math.floor(size / 12);
+    for (let i = 0; i < coreCount; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 1.0 + Math.random() * 2.5;
+      this.spawn({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        life: CONFIG.particles.explosionLife * 0.6,
+        size: 4 + Math.random() * (size / 12),
+        color: CONFIG.palette.green,
+        kind: 'core', glow: 12,
+      });
+    }
+    // Rainbow dust scatter
+    const dustCount = 14 + Math.floor(size / 4);
+    for (let i = 0; i < dustCount; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 2.0 + Math.random() * 5.0;
+      const color = CONFIG.palette.rainbow[Math.floor(Math.random() * CONFIG.palette.rainbow.length)];
+      this.spawn({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        life: CONFIG.particles.explosionLife * (0.6 + Math.random() * 0.6),
+        size: 2 + Math.random() * 4,
+        color, kind: 'dust', drag: 0.95, gravity: 0.1,
+      });
+    }
+    // Dust clouds
+    this.spawnDustCloud(x, y, CONFIG.palette.rainbow[Math.floor(Math.random() * CONFIG.palette.rainbow.length)], 6 + Math.floor(size / 10));
+  }
+
+  /** Golden/white sparkles around a powerup orb. */
+  spawnPowerupSparkle(x, y) {
+    for (let i = 0; i < 8; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 1.0 + Math.random() * 2.5;
+      this.spawn({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        life: CONFIG.particles.sparkleLife * (0.7 + Math.random() * 0.5),
+        size: 2 + Math.random() * 2,
+        color: Math.random() < 0.5 ? CONFIG.palette.gold : CONFIG.palette.white,
+        kind: 'sparkle', glow: 10,
+      });
+    }
+  }
+
+  update(dt) {
+    const step = dt * 60;
+    for (const p of this.particles) {
+      p.x += p.vx * step;
+      p.y += p.vy * step;
+      if (p.gravity) p.vy += p.gravity * step;
+      if (p.drag) {
+        const d = Math.pow(p.drag, step);
+        p.vx *= d;
+        p.vy *= d;
+      }
+      p.life -= dt;
+    }
+    this.particles = this.particles.filter(p => p.life > 0);
+  }
+
+  draw(ctx) {
+    ctx.save();
+    for (const p of this.particles) {
+      const alpha = Math.max(0, Math.min(1, p.life / p.maxLife));
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = p.color;
+      if (p.glow) {
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = p.glow;
+      }
+      ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+    }
+    ctx.restore();
+  }
+}
+
+
+/**
+ * background.js — 4-layer vertical parallax background for OCTOPUS INVADERS.
+ * Responsibility: stars (slow dots), nebula clouds (transparent blobs), planets with depth
+ * variation (far=dim+small, near=bright+large), and occasional diagonal comet streaks.
+ * Everything scrolls DOWNWARD (positive y); parallax offsets react to mouse for depth feel.
+ */
+function hexToRgba(hex, alpha) {
+  const h = hex.replace('#', '');
+  const r = parseInt(h.slice(0, 2), 16);
+  const g = parseInt(h.slice(2, 4), 16);
+  const b = parseInt(h.slice(4, 6), 16);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+class Background {
+  constructor(w, h) {
+    this.w = w;
+    this.h = h;
+    this.stars = [];
+    this.nebulae = [];
+    this.planets = [];
+    this.comets = [];
+    this.cometTimer = 0;
+    this._init();
+  }
+
+  _init() {
+    const cfg = CONFIG.background;
+    const w = this.w, h = this.h;
+
+    // Layer 1 — stars
+    const starColors = ['#FFFFFF', '#4ECDC4', '#FF4FA3', '#A855F7', '#FFD166'];
+    for (let i = 0; i < cfg.stars.count; i++) {
+      this.stars.push({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        size: 1 + Math.random() * 2,
+        speed: cfg.stars.speedMin + Math.random() * (cfg.stars.speedMax - cfg.stars.speedMin),
+        color: starColors[Math.floor(Math.random() * starColors.length)],
+        alpha: 0.45 + Math.random() * 0.55,
+      });
+    }
+
+    // Layer 2 — nebula clouds
+    const nebColors = ['#A855F7', '#3A86FF', '#FF4FA3', '#4ECDC4'];
+    for (let i = 0; i < cfg.nebula.count; i++) {
+      const radius = 80 + Math.random() * 90;
+      const blobs = [];
+      const nBlobs = 4 + Math.floor(Math.random() * 3);
+      for (let b = 0; b < nBlobs; b++) {
+        blobs.push({
+          dx: (Math.random() - 0.5) * radius * 1.4,
+          dy: (Math.random() - 0.5) * radius * 1.4,
+          r: radius * (0.35 + Math.random() * 0.45),
+        });
+      }
+      this.nebulae.push({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        radius,
+        speed: cfg.nebula.speedMin + Math.random() * (cfg.nebula.speedMax - cfg.nebula.speedMin),
+        color: nebColors[Math.floor(Math.random() * nebColors.length)],
+        alpha: 0.12 + Math.random() * 0.10,
+        blobs,
+      });
+    }
+
+    // Layer 3 — planets: far (dim, small, slow) and near (bright, large, faster)
+    const farColors = ['#3A86FF', '#A855F7', '#4ECDC4', '#FF4FA3'];
+    const nearColors = ['#3A86FF', '#FF4FA3', '#A855F7', '#FFD166', '#4ECDC4'];
+    for (let i = 0; i < cfg.planets.farCount; i++) {
+      this.planets.push({
+        type: 'far',
+        x: Math.random() * w,
+        y: Math.random() * h,
+        size: cfg.planets.farSizeMin + Math.random() * (cfg.planets.farSizeMax - cfg.planets.farSizeMin),
+        speed: cfg.planets.farSpeedMin + Math.random() * (cfg.planets.farSpeedMax - cfg.planets.farSpeedMin),
+        opacity: cfg.planets.farOpacity,
+        color: farColors[Math.floor(Math.random() * farColors.length)],
+        ring: false,
+      });
+    }
+    for (let i = 0; i < cfg.planets.nearCount; i++) {
+      this.planets.push({
+        type: 'near',
+        x: Math.random() * w,
+        y: Math.random() * h,
+        size: cfg.planets.nearSizeMin + Math.random() * (cfg.planets.nearSizeMax - cfg.planets.nearSizeMin),
+        speed: cfg.planets.nearSpeedMin + Math.random() * (cfg.planets.nearSpeedMax - cfg.planets.nearSpeedMin),
+        opacity: cfg.planets.nearOpacity,
+        color: nearColors[Math.floor(Math.random() * nearColors.length)],
+        ring: Math.random() < 0.6,
+      });
+    }
+  }
+
+  resize(w, h) {
+    this.w = w;
+    this.h = h;
+    for (const s of this.stars) { s.x %= w; s.y %= h; }
+    for (const n of this.nebulae) { n.x %= w; n.y %= h; }
+    for (const p of this.planets) { p.x %= w; p.y %= h; }
+    this.comets = [];
+  }
+
+  update(dt, mouseX, mouseY) {
+    const step = dt * 60;
+
+    // Stars drift down slowly, wrap when off bottom
+    for (const s of this.stars) {
+      s.y += s.speed * step;
+      if (s.y > this.h) s.y -= this.h;
+    }
+
+    // Nebula clouds drift down
+    for (const n of this.nebulae) {
+      n.y += n.speed * step;
+      if (n.y > this.h + n.radius) n.y -= (this.h + n.radius * 2);
+    }
+
+    // Planets drift down (far slow, near faster)
+    for (const p of this.planets) {
+      p.y += p.speed * step;
+      if (p.y > this.h + p.size) p.y -= (this.h + p.size * 2);
+    }
+
+    // Occasional comets streak diagonally downward
+    this.cometTimer += dt;
+    if (this.cometTimer >= CONFIG.background.comets.spawnEvery) {
+      this.cometTimer -= CONFIG.background.comets.spawnEvery;
+      const ccfg = CONFIG.background.comets;
+      const dir = Math.random() < 0.5 ? -1 : 1;
+      const colors = ['#FFFFFF', '#4ECDC4', '#FFD166'];
+      this.comets.push({
+        x: Math.random() * this.w,
+        y: -20 - Math.random() * 30,
+        vx: dir * (1.2 + Math.random() * 2.4),
+        vy: ccfg.speedMin + Math.random() * (ccfg.speedMax - ccfg.speedMin),
+        streakLen: ccfg.streakLen,
+        color: colors[Math.floor(Math.random() * colors.length)],
+      });
+    }
+    for (const c of this.comets) {
+      c.x += c.vx * step;
+      c.y += c.vy * step;
+    }
+    this.comets = this.comets.filter(c =>
+      c.y < this.h + c.streakLen && c.x > -c.streakLen && c.x < this.w + c.streakLen
+    );
+  }
+
+  draw(ctx) {
+    const w = this.w, h = this.h;
+    ctx.fillStyle = CONFIG.background;
+    ctx.fillRect(0, 0, w, h);
+
+    // Mouse-reactive depth offsets (no sideways scrolling — just parallax shift)
+    const mx = Math.max(-1, Math.min(1, (this._mouseX || w / 2) - w / 2) / (w / 2));
+    const my = Math.max(-1, Math.min(1, (this._mouseY || h / 2) - h / 2) / (h / 2));
+    const cfg = CONFIG.background;
+
+    // Layer 1 — stars
+    ctx.save();
+    ctx.translate(mx * cfg.stars.depth * 40, my * cfg.stars.depth * 20);
+    for (const s of this.stars) {
+      ctx.globalAlpha = s.alpha;
+      ctx.fillStyle = s.color;
+      ctx.fillRect(s.x - s.size / 2, s.y - s.size / 2, s.size, s.size);
+    }
+    ctx.restore();
+
+    // Layer 2 — nebula clouds (transparent radial blobs)
+    ctx.save();
+    ctx.translate(mx * cfg.nebula.depth * 40, my * cfg.nebula.depth * 20);
+    for (const n of this.nebulae) {
+      for (const b of n.blobs) {
+        const cx = n.x + b.dx;
+        const cy = n.y + b.dy;
+        const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, b.r);
+        g.addColorStop(0, hexToRgba(n.color, n.alpha * 0.55));
+        g.addColorStop(0.55, hexToRgba(n.color, n.alpha * 0.30));
+        g.addColorStop(1, hexToRgba(n.color, 0));
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(cx, cy, b.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+
+    // Layer 3 — planets with depth variation
+    ctx.save();
+    ctx.translate(mx * cfg.planets.depth * 40, my * cfg.planets.depth * 20);
+    for (const p of this.planets) {
+      const r = p.size / 2;
+      ctx.globalAlpha = p.opacity;
+      ctx.save();
+      if (p.type === 'near') {
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 12;
+      }
+      const g = ctx.createRadialGradient(p.x - r * 0.35, p.y - r * 0.35, r * 0.1, p.x, p.y, r);
+      g.addColorStop(0, hexToRgba('#FFFFFF', 0.35));
+      g.addColorStop(0.45, hexToRgba(p.color, 0.9));
+      g.addColorStop(1, hexToRgba(p.color, 1));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      if (p.ring) {
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = hexToRgba(p.color, 0.55);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, r * 1.35, r * 0.32, 0.35, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // Layer 4 — comets streaking diagonally downward
+    ctx.save();
+    ctx.translate(mx * cfg.comets.depth * 40, my * cfg.comets.depth * 20);
+    for (const c of this.comets) {
+      const len = Math.hypot(c.vx, c.vy) || 1;
+      const nx = c.vx / len, ny = c.vy / len;
+      const tailX = c.x - nx * c.streakLen;
+      const tailY = c.y - ny * c.streakLen;
+      const g = ctx.createLinearGradient(tailX, tailY, c.x, c.y);
+      g.addColorStop(0, hexToRgba(c.color, 0));
+      g.addColorStop(1, hexToRgba(c.color, 0.9));
+      ctx.strokeStyle = g;
+      ctx.lineWidth = 3;
+      ctx.shadowColor = c.color;
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.moveTo(tailX, tailY);
+      ctx.lineTo(c.x, c.y);
+      ctx.stroke();
+      ctx.fillStyle = c.color;
+      ctx.fillRect(c.x - 2, c.y - 2, 4, 4);
+    }
+    ctx.restore();
+  }
+}
+
+
+/**
+ * enemies.js — Pixelated octopus enemy types, wave spawning, boss logic.
+ * Responsibility: grid-based fillRect octopus rendering (NOT smooth arcs), tentacle animation,
+ * enemy movement/attacks (small sine, medium ink + split, baby rush, boss phases/tentacles),
+ * ink blobs, and level wave queues.
+ */
+
+// Pixel grids: '.' empty, '#' body, 'e' eye. Bottom row toggles between frames for tentacle animation.
+const OCTOPUS_GRIDS = {
+  small: {
+    rows: [
+      '..####..',
+      '.######.',
+      '.######.',
+      '#ee##ee#',
+      '########',
+      '.######.',
+      '#.#..#.#',
+      '#..#..#.',
+    ],
+    bottomAlt: '.#..#.#.',
+  },
+  medium: {
+    rows: [
+      '..######..',
+      '.########.',
+      '.########.',
+      '#ee####ee#',
+      '##########',
+      '.########.',
+      '#..#..#..#',
+      '#..#..#..#',
+      '#..#..#..#',
+      '#..#..#..#',
+    ],
+    bottomAlt: '.#..#..#.#',
+  },
+  baby: {
+    rows: [
+      '..####..',
+      '.######.',
+      '.######.',
+      '#ee##ee#',
+      '########',
+      '.######.',
+      '#.#..#.#',
+      '#..#..#.',
+    ],
+    bottomAlt: '.#..#.#.',
+  },
+  boss: {
+    rows: [
+      '...######...',
+      '..########..',
+      '.##########.',
+      '.##########.',
+      '#ee######ee#',
+      '############',
+      '.##########.',
+      '##.##.##.##.',
+      '##.##.##.##.',
+      '##.##.##.##.',
+      '##.##.##.##.',
+      '##.##.##.##.',
+    ],
+    bottomAlt: '.##.##.##.##',
+  },
+};
+
+const INK_BLOB_GRID = [
+  '..##..',
+  '.####.',
+  '######',
+  '######',
+  '.####.',
+  '..##..',
+];
+
+/**
+ * Draw one pixel-grid octopus centered at (x, y) with the given size.
+ * Cell size is derived from size / grid dimensions; every filled cell is a fillRect.
+ * opts: { flash, bottomRow, glow, glowBlur }
+ */
+function drawOctopusGrid(ctx, grid, x, y, size, color, opts) {
+  opts = opts || {};
+  const rows = grid.length;
+  const cols = grid[0].length;
+  const cellW = size / cols;
+  const cellH = size / rows;
+  const ox = x - size / 2;
+  const oy = y - size / 2;
+  const flash = opts.flash === true;
+  const bottomRow = opts.bottomRow || null;
+  const glow = opts.glow || null;
+  const glowBlur = opts.glowBlur || 0;
+
+  ctx.save();
+  if (glow && glowBlur > 0) {
+    ctx.shadowColor = glow;
+    ctx.shadowBlur = glowBlur;
+  }
+  for (let r = 0; r < rows; r++) {
+    const rowStr = (r === rows - 1 && bottomRow) ? bottomRow : grid[r];
+    for (let c = 0; c < cols; c++) {
+      const ch = rowStr[c];
+      if (ch === '.' || ch === undefined) continue;
+      if (flash) ctx.fillStyle = '#FFFFFF';
+      else if (ch === 'e') ctx.fillStyle = CONFIG.palette.eye;
+      else ctx.fillStyle = color;
+      ctx.fillRect(ox + c * cellW, oy + r * cellH, cellW, cellH);
+    }
+  }
+  ctx.restore();
+}
+
+class EnemyManager {
+  constructor(game) {
+    this.game = game;
+    this.enemies = [];
+    this.inkBlobs = [];
+    this.waveQueue = [];
+    this.level = 1;
+    this.boss = null;
+    this.clearTimer = 0;
+  }
+
+  reset() {
+    this.enemies = [];
+    this.inkBlobs = [];
+    this.waveQueue = [];
+    this.boss = null;
+    this.clearTimer = 0;
+  }
+
+  /** Build wave queues for the given level. Boss levels get a mini-swarm rush then the boss. */
+  beginLevel(level) {
+    this.level = level;
+    this.waveQueue = [];
+    this.clearTimer = 0;
+    this.boss = null;
+    const w = this.game.canvas.width;
+    const bossLevel = (level % CONFIG.boss.everyLevels === 0);
+
+    if (bossLevel) {
+      // Mini-swarm of fast small octopi rushes in right before the boss wave
+      const margin = 60;
+      for (let i = 0; i < CONFIG.waves.rushCount; i++) {
+        const x = margin + (i / Math.max(1, CONFIG.waves.rushCount - 1)) * (w - margin * 2);
+        this.waveQueue.push({
+          type: 'small',
+          x,
+          delay: i * CONFIG.waves.staggerMs / 1000,
+          params: { amp: 24, freq: 0.05, phase: i * 0.8 },
+        });
+      }
+      this.waveQueue.push({
+        type: 'boss',
+        x: w / 2,
+        delay: CONFIG.waves.rushDelayMs / 1000,
+        params: {},
+      });
+      return;
+    }
+
+    const patterns = ['sineRow', 'columns', 'arc', 'zigzag'];
+    for (let wi = 0; wi < CONFIG.waves.wavesPerLevel; wi++) {
+      const pattern = patterns[(level + wi) % patterns.length];
+      const count = Math.min(CONFIG.waves.maxCount, CONFIG.waves.baseCount + level * CONFIG.waves.countPerLevel);
+      const margin = 60;
+      for (let i = 0; i < count; i++) {
+        let type = 'small';
+        if (i % 5 === 4) type = 'medium';
+        else if (i % 7 === 6) type = 'baby';
+        let x;
+        if (pattern === 'columns') {
+          const colsN = 5;
+          x = margin + ((i % colsN) / (colsN - 1)) * (w - margin * 2);
+        } else {
+          x = margin + (i / Math.max(1, count - 1)) * (w - margin * 2);
+        }
+        let params = {};
+        if (pattern === 'sineRow') params = { amp: 46, freq: 0.035, phase: i * 0.5 };
+        else if (pattern === 'columns') params = { amp: 10, freq: 0.02, phase: i * 0.3 };
+        else if (pattern === 'arc') params = { amp: 34, freq: 0.03, phase: (i / count) * Math.PI * 2 };
+        else params = { amp: 22, freq: 0.06, phase: i * 1.1 };
+        this.waveQueue.push({
+          type,
+          x,
+          delay: wi * 1.1 + i * CONFIG.waves.staggerMs / 1000,
+          params,
+        });
+      }
+    }
+  }
+
+  makeEnemy(type, x, delay, params) {
+    const sizes = CONFIG.enemies.sizes;
+    const size = sizes[type];
+    const stats = CONFIG.enemies[type];
+    const speedScale = 1 + this.level * CONFIG.enemies.levelSpeedScale;
+    const hp = type === 'boss'
+      ? CONFIG.enemies.boss.hp + Math.floor(this.level / CONFIG.boss.everyLevels) * 80
+      : stats.hp;
+    const speed = stats.speed * speedScale;
+    return {
+      type, x, y: -size, size, hp, maxHp: hp, color: stats.color,
+      score: stats.score, speed, hitFlash: 0, spawnDelay: delay, age: 0,
+      baseX: x,
+      sineAmp: (params && params.amp !== undefined) ? params.amp : (stats.sineAmp || 0),
+      sineFreq: (params && params.freq !== undefined) ? params.freq : (stats.sineFreq || 0.03),
+      phaseOffset: (params && params.phase !== undefined) ? params.phase : Math.random() * Math.PI * 2,
+      animOffset: Math.random() * 2,
+      inkTimer: stats.inkInterval ? stats.inkInterval * (0.4 + Math.random() * 0.6) : 0,
+      contactCooldown: 0,
+      zigzag: stats.zigzag || 0,
+      bossPhase: 1,
+      tentacleTips: [],
+      tentacleCooldown: 0,
+      inkBarrageTimer: 0,
+    };
+  }
+
+  /** Spawn a baby octopus directly (used when a medium octopus splits on death). */
+  spawnBaby(x, y, offset) {
+    const stats = CONFIG.enemies.baby;
+    const speedScale = 1 + this.level * CONFIG.enemies.levelSpeedScale;
+    const baby = this.makeEnemy('baby', x + offset, 0, { amp: 14, freq: 0.08, phase: Math.random() * Math.PI * 2 });
+    baby.y = y;
+    baby.speed = stats.speed * speedScale;
+    baby.spawnDelay = 0;
+    baby.age = 0;
+    this.enemies.push(baby);
+    return baby;
+  }
+
+  spawnInkBlob(x, y, targetX, targetY, color, size, speed) {
+    const ang = Math.atan2(targetY - y, targetX - x);
+    this.inkBlobs.push({
+      x, y,
+      vx: Math.cos(ang) * speed,
+      vy: Math.sin(ang) * speed,
+      size, color, life: 4.5,
+    });
+  }
+
+  updateBoss(e, dt, step, player) {
+    const cfg = CONFIG.enemies.boss;
+    const hoverY = cfg.hoverY;
+
+    // Descend from top, then hover and sway horizontally
+    if (e.y < hoverY) {
+      e.y += e.speed * step;
+      if (e.y >= hoverY) e.y = hoverY;
+    } else {
+      e.y = hoverY + Math.sin(e.age * 1.6) * 8;
+      e.x = this.game.canvas.width / 2 + Math.sin(e.age * 0.7) * 46;
+    }
+
+    // Multi-phase health bar logic
+    const frac = e.hp / e.maxHp;
+    const th = CONFIG.boss.phaseThresholds;
+    const phase = frac > th[0] ? 1 : frac > th[1] ? 2 : 3;
+    if (phase !== e.bossPhase) {
+      e.bossPhase = phase;
+      this.game.audio.bossWarning();
+    }
+
+    // Tentacles visually reach toward the player (tips stored for collision checks)
+    const bottomY = e.y + e.size / 2 - 8;
+    const dx = player.x - e.x;
+    const dy = player.y - bottomY;
+    const baseAng = Math.atan2(dy, dx);
+    const tips = [];
+    for (let i = 0; i < 8; i++) {
+      const ang = baseAng + (i - 3.5) * 0.17;
+      const len = cfg.tentacleReach * (0.62 + 0.38 * Math.sin(e.age * 3.2 + i * 1.1));
+      tips.push({ x: e.x + Math.cos(ang) * len, y: bottomY + Math.sin(ang) * len });
+    }
+    e.tentacleTips = tips;
+
+    // Ink barrage attack patterns, escalating per phase
+    e.inkBarrageTimer -= dt;
+    if (e.inkBarrageTimer <= 0) {
+      const inkSpeed = cfg.inkSpeed * (1 + this.level * 0.05);
+      if (phase === 1) {
+        e.inkBarrageTimer = 1.0;
+        this.spawnInkBlob(e.x, bottomY, player.x, player.y, e.color, cfg.inkSize, inkSpeed);
+      } else if (phase === 2) {
+        e.inkBarrageTimer = 0.8;
+        const ang = Math.atan2(player.y - bottomY, player.x - e.x);
+        for (let k = -2; k <= 2; k++) {
+          const a = ang + k * 0.16;
+          this.spawnInkBlob(e.x, bottomY, e.x + Math.cos(a) * 100, bottomY + Math.sin(a) * 100, e.color, cfg.inkSize, inkSpeed);
+        }
+      } else {
+        e.inkBarrageTimer = 0.5;
+        const ang = Math.atan2(player.y - bottomY, player.x - e.x);
+        for (let k = -3; k <= 3; k++) {
+          const a = ang + k * 0.2;
+          this.spawnInkBlob(e.x, bottomY, e.x + Math.cos(a) * 100, bottomY + Math.sin(a) * 100, e.color, cfg.inkSize, inkSpeed);
+        }
+      }
+    }
+    if (e.tentacleCooldown > 0) e.tentacleCooldown -= dt;
+  }
+
+  update(dt) {
+    const step = dt * 60;
+    const w = this.game.canvas.width;
+    const h = this.game.canvas.height;
+    const player = this.game.player;
+
+    // Spawn queued wave entries
+    for (let i = this.waveQueue.length - 1; i >= 0; i--) {
+      const q = this.waveQueue[i];
+      q.delay -= dt;
+      if (q.delay <= 0) {
+        this.waveQueue.splice(i, 1);
+        const e = this.makeEnemy(q.type, q.x, 0, q.params);
+        if (q.type === 'boss') {
+          e.inkBarrageTimer = 0.7;
+          this.boss = e;
+          this.game.audio.bossWarning();
+          this.game.audio.bossMusicStart();
+        }
+        this.enemies.push(e);
+      }
+    }
+
+    // Update enemies
+    for (const e of this.enemies) {
+      if (e.spawnDelay > 0) { e.spawnDelay -= dt; continue; }
+      e.age += dt;
+      if (e.hitFlash > 0) e.hitFlash -= 1; // 3-frame white flash
+      if (e.contactCooldown > 0) e.contactCooldown -= dt;
+
+      if (e.type === 'boss') {
+        this.updateBoss(e, dt, step, player);
+        continue;
+      }
+
+      e.y += e.speed * step;
+      if (e.type === 'small') {
+        e.x = e.baseX + Math.sin(e.age * 60 * e.sineFreq + e.phaseOffset) * e.sineAmp;
+      } else if (e.type === 'baby') {
+        e.x = e.baseX + Math.sin(e.age * 60 * 0.08 + e.phaseOffset) * (e.zigzag * 20);
+      } else if (e.type === 'medium') {
+        e.x = e.baseX + Math.sin(e.age * 60 * 0.02 + e.phaseOffset) * 12;
+        e.inkTimer -= dt;
+        if (e.inkTimer <= 0) {
+          e.inkTimer = CONFIG.enemies.medium.inkInterval * (0.8 + Math.random() * 0.4);
+          this.spawnInkBlob(
+            e.x, e.y + e.size / 2 - 6,
+            player.x, player.y,
+            e.color,
+            CONFIG.enemies.medium.inkSize,
+            CONFIG.enemies.medium.inkSpeed * (1 + this.level * 0.05)
+          );
+        }
+      }
+      e.x = Math.max(e.size / 2, Math.min(w - e.size / 2, e.x));
+      e.y = Math.max(-e.size, e.y);
+    }
+
+    // Remove enemies that escaped off the bottom (boss stays)
+    this.enemies = this.enemies.filter(e => {
+      if (e.type === 'boss') return true;
+      return e.y < h + e.size + 20;
+    });
+
+    // Update ink blobs
+    for (const b of this.inkBlobs) {
+      b.x += b.vx * step;
+      b.y += b.vy * step;
+      b.life -= dt;
+    }
+    this.inkBlobs = this.inkBlobs.filter(b =>
+      b.life > 0 && b.y < h + 30 && b.y > -30 && b.x > -30 && b.x < w + 30
+    );
+
+    // Level clear detection: waves done and no enemies left
+    if (this.waveQueue.length === 0 && this.enemies.length === 0) {
+      this.clearTimer += dt;
+      if (this.clearTimer >= CONFIG.waves.levelClearDelayMs / 1000) {
+        this.clearTimer = 0;
+        this.game.advanceLevel();
+      }
+    } else {
+      this.clearTimer = 0;
+    }
+  }
+
+  drawBossTentacles(ctx, e) {
+    if (!e.tentacleTips || e.tentacleTips.length === 0) return;
+    const bottomY = e.y + e.size / 2 - 8;
+    ctx.save();
+    ctx.shadowColor = CONFIG.palette.purple;
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = CONFIG.palette.purple;
+    for (let i = 0; i < 8; i++) {
+      const tip = e.tentacleTips[i];
+      const baseX = e.x + (i - 3.5) * 12;
+      const dx = tip.x - baseX;
+      const dy = tip.y - bottomY;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = dx / len, ny = dy / len;
+      const px = -ny, py = nx;
+      const segs = 10;
+      for (let s = 0; s <= segs; s++) {
+        const t = s / segs;
+        const wave = Math.sin(e.age * 6 + i * 1.3 + s * 0.55) * 5 * (1 - t * 0.2);
+        const cx = baseX + dx * t + px * wave;
+        const cy = bottomY + dy * t + py * wave;
+        const sz = 8;
+        ctx.fillRect(cx - sz / 2, cy - sz / 2, sz, sz);
+      }
+      ctx.fillStyle = '#C084FC';
+      ctx.fillRect(tip.x - 6, tip.y - 6, 12, 12);
+      ctx.fillStyle = CONFIG.palette.purple;
+    }
+    ctx.restore();
+  }
+
+  draw(ctx) {
+    // Ink blobs (pixelated 6x6 grid)
+    for (const b of this.inkBlobs) {
+      drawOctopusGrid(ctx, INK_BLOB_GRID, b.x, b.y, b.size, b.color, {
+        glow: b.color,
+        glowBlur: 8,
+      });
+    }
+
+    // Octopus enemies (grid-based fillRect rendering)
+    for (const e of this.enemies) {
+      if (e.spawnDelay > 0) continue;
+      if (e.type === 'boss') {
+        this.drawBossTentacles(ctx, e);
+        const g = OCTOPUS_GRIDS.boss;
+        const variant = Math.floor(e.age * 5 + e.animOffset) % 2;
+        drawOctopusGrid(ctx, g.rows, e.x, e.y, e.size, e.color, {
+          flash: e.hitFlash > 0,
+          bottomRow: variant === 1 ? g.bottomAlt : null,
+          glow: CONFIG.palette.purple,
+          glowBlur: 16,
+        });
+      } else {
+        const g = OCTOPUS_GRIDS[e.type];
+        const variant = Math.floor(e.age * 6 + e.animOffset) % 2;
+        drawOctopusGrid(ctx, g.rows, e.x, e.y, e.size, e.color, {
+          flash: e.hitFlash > 0,
+          bottomRow: variant === 1 ? g.bottomAlt : null,
+          glow: e.color,
+          glowBlur: e.type === 'baby' ? 4 : 8,
+        });
+      }
+    }
+  }
+}
+
+
+/**
+ * player.js — Ship rendering, mouse tracking, weapons, upgrade tiers, health, engine trail spawning.
+ * Responsibility: pixel-art stealth fighter ship (F-117 style, grid fillRect), mouse lerp 0.35,
+ * banking tilt animation, tier weapons (single/dual/triple spread/homing missiles), unleash beams,
+ * thruster flame particles spawned every frame, unleash countdown ring.
+ */
+
+// Pixel ship grids: '.' empty, '#' gunmetal body, 'c' glow edge, 't' thruster flame, 'w' highlight.
+const SHIP_GRIDS = {
+  1: [
+    '......#......',
+    '.....###.....',
+    '....#####....',
+    '...#######...',
+    '..#########..',
+    '..#########..',
+    '.###########.',
+    '.###########.',
+    '.###########.',
+    '..#########..',
+    '..c#######c..',
+    '..c#######c..',
+    '..##.....##..',
+    '..#t.....t#..',
+    '..#t.....t#..',
+  ],
+  2: [
+    '.......#.......',
+    '......###......',
+    '.....#####.....',
+    '....#######....',
+    '...#########...',
+    '..###########..',
+    '.#############.',
+    '.#############.',
+    '..###########..',
+    '..c#########c..',
+    '..c#########c..',
+    '..##.......##..',
+    '..#t.......t#..',
+    '..#t.......t#..',
+    '..#t.......t#..',
+  ],
+  3: [
+    '........#........',
+    '.......###.......',
+    '......#####......',
+    '.....#######.....',
+    '....#########....',
+    '...###########...',
+    '..#############..',
+    '.###############.',
+    '.###############.',
+    '.###############.',
+    '.###############.',
+    '.c#############c.',
+    '.c#############c.',
+    '..#t.........t#..',
+    '..#t.........t#..',
+  ],
+  4: [
+    '.........#.........',
+    '........###........',
+    '.......#####.......',
+    '......#######......',
+    '.....#########.....',
+    '....###########....',
+    '...#############...',
+    '..###############..',
+    '.#################.',
+    '.#################.',
+    '.#################.',
+    '.#################.',
+    '.c###############c.',
+    '.c###############c.',
+    '..##...........##..',
+    '..#t...........t#..',
+  ],
+};
+
+const SHIP_CELL = 3;
+
+class Player {
+  constructor(game) {
+    this.game = game;
+    this.x = 0;
+    this.y = 0;
+    this.vx = 0;
+    this.health = CONFIG.player.maxHealth;
+    this.tier = 1;
+    this.fireCooldown = 0;
+    this.tiltDir = 0;
+    this.tiltFramesLeft = 0;
+    this.reset();
+  }
+
+  reset() {
+    const w = this.game.canvas.width;
+    const h = this.game.canvas.height;
+    this.x = w / 2;
+    this.y = h * CONFIG.player.startYOffset;
+    this.vx = 0;
+    this.health = CONFIG.player.maxHealth;
+    this.tier = 1;
+    this.fireCooldown = 0;
+    this.tiltDir = 0;
+    this.tiltFramesLeft = 0;
+  }
+
+  getTilt() {
+    if (this.tiltFramesLeft <= 0) return 0;
+    return this.tiltDir * CONFIG.player.bankAngle * (this.tiltFramesLeft / CONFIG.player.bankFrames);
+  }
+
+  update(dt, mouseX, mouseY, firing) {
+    const cfg = CONFIG.player;
+    const w = this.game.canvas.width;
+    const h = this.game.canvas.height;
+
+    // Mouse tracking with lerp factor 0.35 (per frame)
+    const prevX = this.x;
+    this.x += (mouseX - this.x) * cfg.lerpFactor;
+    this.y += (mouseY - this.y) * cfg.lerpFactor;
+    this.x = Math.max(24, Math.min(w - 24, this.x));
+    this.y = Math.max(40, Math.min(h - 150, this.y));
+    this.vx = this.x - prevX;
+
+    // Banking tilt animation (2-3 frames)
+    if (Math.abs(this.vx) > 0.8) {
+      this.tiltDir = this.vx > 0 ? 1 : -1;
+      this.tiltFramesLeft = cfg.bankFrames;
+    } else if (this.tiltFramesLeft > 0) {
+      this.tiltFramesLeft -= 1;
+    }
+
+    // Engine trail particles spawned EVERY frame behind the two rear thrusters
+    const grid = SHIP_GRIDS[this.tier];
+    const rows = grid.length, cols = grid[0].length;
+    const halfW = cols * SHIP_CELL / 2;
+    const halfH = rows * SHIP_CELL / 2;
+    const tilt = this.getTilt();
+    const cos = Math.cos(tilt), sin = Math.sin(tilt);
+    let left = null, right = null;
+    for (let r = rows - 3; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (grid[r][c] === 't') {
+          const lx = -halfW + c * SHIP_CELL + SHIP_CELL / 2;
+          const ly = -halfH + r * SHIP_CELL + SHIP_CELL / 2;
+          if (lx < 0) {
+            if (!left || ly > left.y) left = { x: lx, y: ly };
+          } else {
+            if (!right || ly > right.y) right = { x: lx, y: ly };
+          }
+        }
+      }
+    }
+    if (left) {
+      const wx = this.x + left.x * cos - left.y * sin;
+      const wy = this.y + left.x * sin + left.y * cos;
+      this.game.particles.spawnEngineTrail(wx, wy);
+    }
+    if (right) {
+      const wx = this.x + right.x * cos - right.y * sin;
+      const wy = this.y + right.x * sin + right.y * cos;
+      this.game.particles.spawnEngineTrail(wx, wy);
+    }
+
+    // Continuous rapid fire while left click is held
+    this.fireCooldown -= dt;
+    if (firing && this.fireCooldown <= 0) {
+      this.fireCooldown = cfg.fireIntervalMs / 1000;
+      this.shoot();
+    }
+  }
+
+  shoot() {
+    const tier = this.tier;
+    const level = this.game.level;
+    const extraSpread = Math.min(0.35, CONFIG.upgrades.spreadPerLevel * level);
+    const grid = SHIP_GRIDS[tier];
+    const noseY = this.y - (grid.length * SHIP_CELL) / 2 + 4;
+    const speeds = CONFIG.bullets.speeds;
+    const unleash = this.game.unleash.active;
+
+    // Unleash mode: massive spread beams
+    if (unleash) {
+      const count = CONFIG.unleash.beamCount;
+      for (let i = 0; i < count; i++) {
+        const t = i / Math.max(1, count - 1) - 0.5;
+        const angle = -Math.PI / 2 + t * CONFIG.unleash.beamSpread;
+        this.game.spawnBullet(this.x, noseY, angle, speeds[4], CONFIG.bullets.beamWidth, CONFIG.palette.white, CONFIG.bullets.beamDamage, false, 'beam');
+      }
+      this.game.audio.laser(4);
+      return;
+    }
+
+    if (tier === 1) {
+      // Tier 1: basic ship, single cannon, cyan glow
+      const angle = -Math.PI / 2 + (Math.random() * 2 - 1) * extraSpread;
+      this.game.spawnBullet(this.x, noseY, angle, speeds[1], CONFIG.bullets.width, CONFIG.palette.cyan, CONFIG.bullets.damage, false, 'bullet');
+    } else if (tier === 2) {
+      // Tier 2: wider wings, dual cannons, green glow
+      const base = CONFIG.upgrades.tierSpread[2] + extraSpread;
+      const off = 6;
+      this.game.spawnBullet(this.x - off, noseY, -Math.PI / 2 - base, speeds[2], CONFIG.bullets.width, CONFIG.palette.green, CONFIG.bullets.damage, false, 'bullet');
+      this.game.spawnBullet(this.x + off, noseY, -Math.PI / 2 + base, speeds[2], CONFIG.bullets.width, CONFIG.palette.green, CONFIG.bullets.damage, false, 'bullet');
+    } else if (tier === 3) {
+      // Tier 3: full delta wing, triple spread shot, gold glow
+      const base = CONFIG.upgrades.tierSpread[3] + extraSpread;
+      for (const a of [-base, 0, base]) {
+        this.game.spawnBullet(this.x, noseY, -Math.PI / 2 + a, speeds[3], CONFIG.bullets.width, CONFIG.palette.gold, CONFIG.bullets.damage, false, 'bullet');
+      }
+    } else {
+      // Tier 4: final form, homing missiles + spread, white glow with rainbow edge shimmer
+      const base = CONFIG.upgrades.tierSpread[4] + extraSpread;
+      const angles = [-base, -base * 0.5, base * 0.5, base];
+      for (let i = 0; i < angles.length; i++) {
+        const homing = (i === 1 || i === 2);
+        const color = homing ? CONFIG.palette.white : CONFIG.palette.cyan;
+        const damage = homing ? CONFIG.bullets.missileDamage : CONFIG.bullets.damage;
+        this.game.spawnBullet(this.x, noseY, -Math.PI / 2 + angles[i], speeds[4], CONFIG.bullets.width, color, damage, homing, homing ? 'missile' : 'bullet');
+      }
+    }
+    this.game.audio.laser(tier);
+  }
+
+  render(ctx) {
+    const tier = this.tier;
+    const grid = SHIP_GRIDS[tier];
+    const rows = grid.length, cols = grid[0].length;
+    const totalW = cols * SHIP_CELL, totalH = rows * SHIP_CELL;
+    const tilt = this.getTilt();
+    const unleash = this.game.unleash.active;
+    const tierGlow = CONFIG.player.glow['t' + tier];
+    const glowColor = unleash ? '#FFFFFF' : (tier === 4 ? '#FFFFFF' : tierGlow);
+    const bodyColor = unleash ? '#E6EEFF' : CONFIG.palette.body;
+
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(tilt);
+    ctx.shadowColor = glowColor;
+    ctx.shadowBlur = unleash ? 20 : (tier === 4 ? 12 : 8);
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const ch = grid[r][c];
+        if (ch === '.') continue;
+        let fill = bodyColor;
+        if (ch === 'c') {
+          if (tier === 4 && !unleash) {
+            const hue = (this.game.time * 120 + c * 18 + r * 9) % 360;
+            fill = `hsl(${hue}, 100%, 62%)`;
+          } else {
+            fill = unleash ? '#FFFFFF' : tierGlow;
+          }
+        } else if (ch === 't') {
+          fill = unleash ? '#FFFFFF' : (Math.random() < 0.5 ? '#FF9F1C' : '#FFD166');
+        } else if (ch === 'w') {
+          fill = '#FFFFFF';
+        }
+        ctx.fillStyle = fill;
+        ctx.fillRect(-totalW / 2 + c * SHIP_CELL, -totalH / 2 + r * SHIP_CELL, SHIP_CELL, SHIP_CELL);
+      }
+    }
+    ctx.restore();
+
+    // Unleash countdown ring around ship: green ring that shrinks as time runs out
+    if (unleash) {
+      const frac = Math.max(0, Math.min(1, this.game.unleash.timer / CONFIG.unleash.duration));
+      const radius = CONFIG.unleash.ringRadiusEnd + (CONFIG.unleash.ringRadiusStart - CONFIG.unleash.ringRadiusEnd) * frac;
+      ctx.save();
+      ctx.strokeStyle = CONFIG.palette.green;
+      ctx.shadowColor = CONFIG.palette.green;
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, radius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+      ctx.stroke();
+      ctx.globalAlpha = 0.25;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+}
+
+
+/**
+ * ui.js — HUD and screen overlays for OCTOPUS INVADERS.
+ * Responsibility: HUD (20px monospace, y=40 baseline: SCORE left, LEVEL center, COMBO right),
+ * health bar bottom center, unleash meter, boss multi-phase health bar, start screen with
+ * pulsing title + 4 pixel-art octopus previews, pause overlay, game over screen.
+ */
+class UI {
+  constructor(game) {
+    this.game = game;
+  }
+
+  drawHUD(ctx) {
+    const ui = CONFIG.ui;
+    const w = this.game.canvas.width;
+    ctx.save();
+    ctx.font = ui.font;
+    ctx.textBaseline = 'alphabetic';
+    ctx.shadowBlur = 6;
+
+    // SCORE — top left, x=20, y=40
+    ctx.textAlign = 'left';
+    ctx.fillStyle = CONFIG.palette.cyan;
+    ctx.shadowColor = CONFIG.palette.cyan;
+    ctx.fillText('SCORE ' + Math.floor(this.game.score), ui.padding, ui.hudY);
+
+    // LEVEL — top center, y=40
+    ctx.textAlign = 'center';
+    ctx.fillStyle = CONFIG.palette.gold;
+    ctx.shadowColor = CONFIG.palette.gold;
+    ctx.fillText('LEVEL ' + this.game.level, w / 2, ui.hudY);
+
+    // COMBO — top right, right edge minus padding, y=40
+    ctx.textAlign = 'right';
+    ctx.fillStyle = CONFIG.palette.pink;
+    ctx.shadowColor = CONFIG.palette.pink;
+    ctx.fillText('COMBO x' + this.game.comboMultiplier().toFixed(1), w - ui.padding, ui.hudY);
+
+    ctx.restore();
+  }
+
+  drawHealthBar(ctx) {
+    const ui = CONFIG.ui;
+    const w = this.game.canvas.width;
+    const h = this.game.canvas.height;
+    const barW = ui.healthBarWidth;
+    const barH = ui.healthBarHeight;
+    const x = w / 2 - barW / 2;
+    const y = h - ui.healthBarBottomOffset - barH;
+    const frac = Math.max(0, Math.min(1, this.game.player.health / CONFIG.player.maxHealth));
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.fillRect(x - 2, y - 2, barW + 4, barH + 4);
+    ctx.fillStyle = frac > 0.5 ? CONFIG.palette.green : frac > 0.25 ? CONFIG.palette.gold : CONFIG.palette.pink;
+    ctx.shadowColor = ctx.fillStyle;
+    ctx.shadowBlur = 8;
+    ctx.fillRect(x, y, barW * frac, barH);
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = hexToRgba(CONFIG.palette.cyan, 0.6);
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x - 2, y - 2, barW + 4, barH + 4);
+
+    ctx.font = '14px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = CONFIG.palette.cyan;
+    ctx.fillText('HEALTH', w / 2, y - 8);
+    ctx.restore();
+  }
+
+  drawUnleashMeter(ctx) {
+    if (!this.game.unleash.active) return;
+    const ui = CONFIG.ui;
+    const w = this.game.canvas.width;
+    const h = this.game.canvas.height;
+    const barW = ui.healthBarWidth;
+    const barH = ui.unleashBarHeight;
+    const healthY = h - ui.healthBarBottomOffset - ui.healthBarHeight;
+    const y = healthY - 24;
+    const x = w / 2 - barW / 2;
+    const frac = Math.max(0, Math.min(1, this.game.unleash.timer / CONFIG.unleash.duration));
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.fillRect(x - 2, y - 2, barW + 4, barH + 4);
+    ctx.fillStyle = CONFIG.palette.green;
+    ctx.shadowColor = CONFIG.palette.green;
+    ctx.shadowBlur = 8;
+    ctx.fillRect(x, y, barW * frac, barH);
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = hexToRgba(CONFIG.palette.green, 0.7);
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x - 2, y - 2, barW + 4, barH + 4);
+
+    ctx.font = '14px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = CONFIG.palette.green;
+    ctx.fillText('UNLEASH x' + CONFIG.unleash.multiplier, w / 2, y - 6);
+    ctx.restore();
+  }
+
+  drawBossBar(ctx) {
+    const boss = this.game.enemies.boss;
+    if (!boss || boss.hp <= 0) return;
+    const cfg = CONFIG.boss;
+    const w = this.game.canvas.width;
+    const barW = cfg.barWidth;
+    const barH = cfg.barHeight;
+    const x = w / 2 - barW / 2;
+    const y = cfg.barY;
+    const frac = Math.max(0, Math.min(1, boss.hp / boss.maxHp));
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.fillRect(x - 2, y - 2, barW + 4, barH + 4);
+    ctx.fillStyle = CONFIG.palette.purple;
+    ctx.shadowColor = CONFIG.palette.purple;
+    ctx.shadowBlur = 10;
+    ctx.fillRect(x, y, barW * frac, barH);
+    ctx.shadowBlur = 0;
+
+    // Multi-phase markers at hp fraction thresholds
+    ctx.fillStyle = CONFIG.palette.gold;
+    for (const th of cfg.phaseThresholds) {
+      const mx = x + barW * th;
+      ctx.fillRect(mx - 1, y, 2, barH);
+    }
+    ctx.strokeStyle = hexToRgba(CONFIG.palette.purple, 0.7);
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x - 2, y - 2, barW + 4, barH + 4);
+
+    ctx.font = '16px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = CONFIG.palette.purple;
+    ctx.fillText('BOSS PHASE ' + boss.bossPhase, w / 2, y - 12);
+    ctx.restore();
+  }
+
+  drawStartScreen(ctx, time) {
+    const w = this.game.canvas.width;
+    const h = this.game.canvas.height;
+    const ui = CONFIG.ui;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+
+    // Pulsing glow title
+    const pulse = 0.5 + 0.5 * Math.sin(time * 2.4);
+    ctx.font = ui.titleFont;
+    ctx.fillStyle = CONFIG.palette.cyan;
+    ctx.shadowColor = CONFIG.palette.cyan;
+    ctx.shadowBlur = 14 + pulse * 18;
+    ctx.fillText('OCTOPUS INVADERS', w / 2, h * 0.24);
+
+    // All 4 octopus types as pixel-art previews
+    const previewY = h * 0.48;
+    const previews = [
+      { type: 'small', size: 56, fx: 0.24, color: CONFIG.enemies.small.color },
+      { type: 'medium', size: 76, fx: 0.44, color: CONFIG.enemies.medium.color },
+      { type: 'baby', size: 40, fx: 0.62, color: CONFIG.enemies.baby.color },
+      { type: 'boss', size: 110, fx: 0.80, color: CONFIG.enemies.boss.color },
+    ];
+    const variant = Math.floor(time * 4) % 2;
+    for (const p of previews) {
+      const g = OCTOPUS_GRIDS[p.type];
+      const px = w * p.fx;
+      drawOctopusGrid(ctx, g.rows, px, previewY, p.size, p.color, {
+        bottomRow: variant === 1 ? g.bottomAlt : null,
+        glow: p.color,
+        glowBlur: 10,
+      });
+      ctx.shadowBlur = 6;
+      ctx.shadowColor = p.color;
+      ctx.font = '16px monospace';
+      ctx.fillStyle = p.color;
+      ctx.fillText(p.type.toUpperCase(), px, previewY + p.size / 2 + 20);
+    }
+
+    // CLICK TO START pulsing
+    const alpha = 0.55 + 0.45 * Math.sin(time * 3);
+    ctx.font = '24px monospace';
+    ctx.fillStyle = CONFIG.palette.gold;
+    ctx.shadowColor = CONFIG.palette.gold;
+    ctx.shadowBlur = 10;
+    ctx.globalAlpha = alpha;
+    ctx.fillText('CLICK TO START', w / 2, h * 0.80);
+
+    // Controls hint
+    ctx.globalAlpha = 0.8;
+    ctx.font = '15px monospace';
+    ctx.fillStyle = CONFIG.palette.cyan;
+    ctx.shadowBlur = 4;
+    ctx.fillText('Hold left click to fire · ESC to pause · survive the octopus waves', w / 2, h * 0.87);
+    ctx.restore();
+  }
+
+  drawPause(ctx) {
+    const w = this.game.canvas.width;
+    const h = this.game.canvas.height;
+    ctx.save();
+    ctx.fillStyle = 'rgba(13,17,23,0.55)';
+    ctx.fillRect(0, 0, w, h);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = 'bold 48px monospace';
+    ctx.fillStyle = CONFIG.palette.cyan;
+    ctx.shadowColor = CONFIG.palette.cyan;
+    ctx.shadowBlur = 16;
+    ctx.fillText('PAUSED', w / 2, h * 0.40);
+    ctx.font = '20px monospace';
+    ctx.fillStyle = CONFIG.palette.gold;
+    ctx.shadowColor = CONFIG.palette.gold;
+    ctx.shadowBlur = 8;
+    ctx.fillText('ESC TO RESUME', w / 2, h * 0.50);
+    ctx.restore();
+  }
+
+  drawGameOver(ctx) {
+    const w = this.game.canvas.width;
+    const h = this.game.canvas.height;
+    ctx.save();
+    ctx.fillStyle = 'rgba(13,17,23,0.60)';
+    ctx.fillRect(0, 0, w, h);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+
+    ctx.font = 'bold 52px monospace';
+    ctx.fillStyle = CONFIG.palette.pink;
+    ctx.shadowColor = CONFIG.palette.pink;
+    ctx.shadowBlur = 18;
+    ctx.fillText('GAME OVER', w / 2, h * 0.30);
+
+    ctx.shadowBlur = 6;
+    ctx.font = '24px monospace';
+    ctx.fillStyle = CONFIG.palette.cyan;
+    ctx.fillText('FINAL SCORE: ' + Math.floor(this.game.score), w / 2, h * 0.42);
+    ctx.fillStyle = CONFIG.palette.gold;
+    ctx.fillText('LEVEL REACHED: ' + this.game.level, w / 2, h * 0.48);
+    ctx.fillStyle = CONFIG.palette.pink;
+    ctx.fillText('ENEMIES KILLED: ' + this.game.enemiesKilled, w / 2, h * 0.54);
+
+    const pulse = 0.55 + 0.45 * Math.sin(this.game.time * 3);
+    ctx.globalAlpha = pulse;
+    ctx.font = '24px monospace';
+    ctx.fillStyle = CONFIG.palette.cyan;
+    ctx.shadowColor = CONFIG.palette.cyan;
+    ctx.shadowBlur = 10;
+    ctx.fillText('CLICK TO RESTART', w / 2, h * 0.72);
+    ctx.restore();
+  }
+}
+
+
+/**
+ * game.js — Main game loop, state machine (menu/playing/paused/gameover), collision detection,
+ * damage numbers, screen shake/flash, unleash orchestration, chromatic aberration effect.
+ * Responsibility: canvas setup (explicit width/height + imageSmoothingEnabled=false + resize),
+ * input handling, bullet/enemy/ink/orb/contact circle-to-circle collisions, scoring/combo,
+ * level advancement, and the full draw pipeline (particles.draw MUST be called every frame).
+ */
+class Game {
+  constructor() {
+    this.canvas = null;
+    this.ctx = null;
+    this.sceneCanvas = null;
+    this.sceneCtx = null;
+    this.state = 'menu';
+    this.time = 0;
+    this.lastTime = 0;
+    this.mouseX = 0;
+    this.mouseY = 0;
+    this.firing = false;
+    this.score = 0;
+    this.level = 1;
+    this.combo = 0;
+    this.enemiesKilled = 0;
+    this.bullets = [];
+    this.pickups = [];
+    this.damageNumbers = [];
+    this.shake = 0;
+    this.flash = 0;
+    this.unleash = { active: false, timer: 0 };
+    this.audio = null;
+    this.particles = null;
+    this.background = null;
+    this.enemies = null;
+    this.player = null;
+    this.ui = null;
+  }
+
+  init() {
+    this.canvas = document.getElementById('game-canvas');
+    this.ctx = this.canvas.getContext('2d');
+
+    // Explicit canvas dimensions + pixel-art smoothing off
+    this.canvas.width = window.innerWidth;
+    this.canvas.height = window.innerHeight;
+    this.ctx.imageSmoothingEnabled = false;
+
+    // Offscreen scene canvas for chromatic aberration compositing
+    this.sceneCanvas = document.createElement('canvas');
+    this.sceneCtx = this.sceneCanvas.getContext('2d');
+    this.sceneCanvas.width = this.canvas.width;
+    this.sceneCanvas.height = this.canvas.height;
+    this.sceneCtx.imageSmoothingEnabled = false;
+
+    this.mouseX = this.canvas.width / 2;
+    this.mouseY = this.canvas.height * CONFIG.player.startYOffset;
+
+    this.audio = new AudioSys();
+    this.particles = new ParticleSystem(CONFIG.maxParticles);
+    this.background = new Background(this.canvas.width, this.canvas.height);
+    this.enemies = new EnemyManager(this);
+    this.player = new Player(this);
+    this.ui = new UI(this);
+
+    this.state = 'menu';
+    this.score = 0;
+    this.level = 1;
+    this.combo = 0;
+    this.enemiesKilled = 0;
+    this.bullets = [];
+    this.pickups = [];
+    this.damageNumbers = [];
+    this.shake = 0;
+    this.flash = 0;
+    this.unleash = { active: false, timer: 0 };
+    this.time = 0;
+    this.lastTime = performance.now();
+
+    // Resize listener updates canvas dimensions
+    window.addEventListener('resize', () => this.resize());
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', () => this.resize());
+    }
+    window.addEventListener('orientationchange', () => setTimeout(() => this.resize(), 100));
+
+    // Mouse tracking
+    window.addEventListener('mousemove', (e) => {
+      this.mouseX = e.clientX;
+      this.mouseY = e.clientY;
+    });
+
+    // Left click: start / restart / continuous fire
+    this.canvas.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      this.audio.init();
+      if (this.state === 'menu' || this.state === 'gameover') {
+        this.startGame();
+        this.firing = true;
+      } else if (this.state === 'playing') {
+        this.firing = true;
+      } else if (this.state === 'paused') {
+        this.state = 'playing';
+        document.body.classList.add('playing');
+        this.firing = true;
+      }
+    });
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 0) this.firing = false;
+    });
+
+    // Touch controls for iPhone/iPad Safari: touchstart starts/fires, touchmove steers, touchend stops
+    const touchPoint = (e) => {
+      const t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]);
+      return t ? { x: t.clientX, y: t.clientY } : null;
+    };
+    this.canvas.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      const pt = touchPoint(e);
+      if (pt) { this.mouseX = pt.x; this.mouseY = pt.y; }
+      this.audio.init();
+      if (this.state === 'menu' || this.state === 'gameover') {
+        this.startGame();
+        this.firing = true;
+      } else if (this.state === 'playing') {
+        this.firing = true;
+      } else if (this.state === 'paused') {
+        this.state = 'playing';
+        document.body.classList.add('playing');
+        this.firing = true;
+      }
+    }, { passive: false });
+    this.canvas.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      const pt = touchPoint(e);
+      if (pt) { this.mouseX = pt.x; this.mouseY = pt.y; }
+    }, { passive: false });
+    this.canvas.addEventListener('touchend', (e) => {
+      e.preventDefault();
+      this.firing = false;
+    }, { passive: false });
+    this.canvas.addEventListener('touchcancel', () => { this.firing = false; });
+
+    // ESC pauses / resumes
+    window.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (this.state === 'playing') {
+        this.state = 'paused';
+        this.firing = false;
+        document.body.classList.remove('playing');
+      } else if (this.state === 'paused') {
+        this.state = 'playing';
+        document.body.classList.add('playing');
+      }
+    });
+
+    this.loop = this.loop.bind(this);
+    requestAnimationFrame(this.loop);
+  }
+
+  resize() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.canvas.width = w;
+    this.canvas.height = h;
+    this.ctx.imageSmoothingEnabled = false;
+    this.sceneCanvas.width = w;
+    this.sceneCanvas.height = h;
+    this.sceneCtx.imageSmoothingEnabled = false;
+    this.background.resize(w, h);
+    this.player.x = Math.max(24, Math.min(w - 24, this.player.x));
+    this.player.y = Math.max(40, Math.min(h - 150, this.player.y));
+  }
+
+  startGame() {
+    this.state = 'playing';
+    document.body.classList.add('playing');
+    this.score = 0;
+    this.level = 1;
+    this.combo = 0;
+    this.enemiesKilled = 0;
+    this.bullets = [];
+    this.pickups = [];
+    this.damageNumbers = [];
+    this.shake = 0;
+    this.flash = 0;
+    this.unleash = { active: false, timer: 0 };
+    this.time = 0;
+    this.firing = false;
+    this.audio.init();
+    this.audio.unleashStop();
+    this.audio.bossMusicStop();
+    this.enemies.reset();
+    this.enemies.beginLevel(1);
+    this.player.reset();
+  }
+
+  gameOver() {
+    this.state = 'gameover';
+    document.body.classList.remove('playing');
+    this.firing = false;
+    this.unleash.active = false;
+    this.unleash.timer = 0;
+    this.audio.unleashStop();
+    this.audio.bossMusicStop();
+    this.shake = CONFIG.shake.gameover;
+    this.particles.spawnExplosion(this.player.x, this.player.y, 60);
+    this.audio.explosion(60);
+  }
+
+  advanceLevel() {
+    this.level += 1;
+    this.enemies.beginLevel(this.level);
+    this.player.tier = Math.min(
+      CONFIG.upgrades.maxTier,
+      1 + Math.floor((this.level - 1) / CONFIG.upgrades.everyLevels)
+    );
+  }
+
+  comboMultiplier() {
+    return Math.min(3, 1 + this.combo * 0.1);
+  }
+
+  addShake(amount) {
+    this.shake = Math.min(CONFIG.shake.max, this.shake + amount);
+  }
+
+  hitPlayer(amount) {
+    if (this.state !== 'playing') return;
+    this.player.health = Math.max(0, this.player.health - amount);
+    this.flash = CONFIG.flash.playerHitAlpha;
+    this.addShake(6);
+    this.combo = 0;
+    this.audio.hit();
+    if (this.player.health <= 0) this.gameOver();
+  }
+
+  spawnBullet(x, y, angle, speed, width, color, damage, homing, type) {
+    this.bullets.push({
+      x, y, angle, speed, width, color, damage,
+      homing: !!homing,
+      type: type || 'bullet',
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: CONFIG.bullets.life,
+      dead: false,
+    });
+  }
+
+  nearestEnemy(x, y) {
+    let best = null;
+    let bestD = Infinity;
+    for (const e of this.enemies.enemies) {
+      if (e.spawnDelay > 0) continue;
+      const dx = e.x - x, dy = e.y - y;
+      const d = dx * dx + dy * dy;
+      if (d < bestD) { bestD = d; best = e; }
+    }
+    return best;
+  }
+
+  dropOrb(x, y) {
+    this.pickups.push({
+      x, y, baseX: x,
+      vy: CONFIG.unleash.orbSpeed,
+      size: CONFIG.unleash.orbSize,
+      color: CONFIG.palette.gold,
+      age: 0,
+      phase: Math.random() * Math.PI * 2,
+      sparkTimer: 0.3,
+    });
+  }
+
+  collectOrb(p) {
+    const idx = this.pickups.indexOf(p);
+    if (idx !== -1) this.pickups.splice(idx, 1);
+    this.unleash.active = true;
+    this.unleash.timer = CONFIG.unleash.duration;
+    this.audio.powerup();
+    this.audio.unleashStart();
+    this.particles.spawnPowerupSparkle(p.x, p.y);
+    this.particles.spawnPowerupSparkle(p.x, p.y);
+  }
+
+  killEnemy(enemy) {
+    const idx = this.enemies.enemies.indexOf(enemy);
+    if (idx === -1) return;
+    this.enemies.enemies.splice(idx, 1);
+
+    const size = enemy.size;
+    this.particles.spawnExplosion(enemy.x, enemy.y, size);
+    this.particles.spawnInkSplatter(enemy.x, enemy.y, enemy.color, size);
+    this.addShake(CONFIG.shake.base + size * CONFIG.shake.perSize);
+    this.audio.explosion(size);
+
+    const mult = this.comboMultiplier() * (this.unleash.active ? CONFIG.unleash.multiplier : 1);
+    this.score += enemy.score * mult;
+    this.combo = Math.min(CONFIG.ui.comboMax, this.combo + 1);
+    this.enemiesKilled += 1;
+
+    if (enemy.type === 'medium') {
+      // Medium octopus splits into 2 baby octopi on death
+      this.enemies.spawnBaby(enemy.x, enemy.y, -14);
+      this.enemies.spawnBaby(enemy.x, enemy.y, 14);
+      this.dropOrb(enemy.x, enemy.y);
+    } else if (enemy.type === 'boss') {
+      this.enemies.boss = null;
+      this.audio.bossMusicStop();
+      this.dropOrb(enemy.x, enemy.y);
+    }
+  }
+
+  /** Unleash chain reaction: explosion damages nearby enemies recursively (depth-limited). */
+  chainExplode(source, depth, visited) {
+    if (source.hp > 0) {
+      this.particles.spawnExplosion(source.x, source.y, source.size);
+      this.addShake(CONFIG.shake.base + source.size * CONFIG.shake.perSize);
+      this.audio.explosion(source.size);
+    }
+    if (depth <= 0) return;
+    const list = this.enemies.enemies.slice();
+    for (const n of list) {
+      if (n === source || visited.has(n)) continue;
+      const dx = n.x - source.x, dy = n.y - source.y;
+      const rad = CONFIG.unleash.chainRadius + n.size / 2;
+      if (dx * dx + dy * dy < rad * rad) {
+        visited.add(n);
+        n.hp -= CONFIG.unleash.chainDamage;
+        n.hitFlash = CONFIG.enemies.hitFlashFrames;
+        this.particles.spawnSparks(n.x, n.y, 4);
+        if (n.hp <= 0) {
+          this.killEnemy(n);
+          this.chainExplode(n, depth - 1, visited);
+        }
+      }
+    }
+  }
+
+  updateBullets(dt, step) {
+    const w = this.canvas.width;
+    const h = this.canvas.height;
+    for (const b of this.bullets) {
+      if (b.dead) continue;
+      if (b.homing) {
+        const target = this.nearestEnemy(b.x, b.y);
+        if (target) {
+          const desired = Math.atan2(target.y - b.y, target.x - b.x);
+          let diff = desired - b.angle;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          const maxTurn = CONFIG.bullets.homingTurn * step;
+          const turn = Math.max(-maxTurn, Math.min(maxTurn, diff));
+          b.angle += turn;
+          b.vx = Math.cos(b.angle) * b.speed;
+          b.vy = Math.sin(b.angle) * b.speed;
+        }
+      }
+      b.x += b.vx * step;
+      b.y += b.vy * step;
+      b.life -= dt;
+      // Bullet trail particle spawned in the bullet update loop, matching bullet color
+      this.particles.spawnBulletTrail(b.x, b.y, b.color);
+    }
+    this.bullets = this.bullets.filter(b =>
+      !b.dead && b.life > 0 &&
+      b.y > -40 && b.y < h + 40 &&
+      b.x > -40 && b.x < w + 40
+    );
+  }
+
+  collideBullets() {
+    for (const b of this.bullets) {
+      if (b.dead) continue;
+      for (const e of this.enemies.enemies) {
+        if (e.spawnDelay > 0) continue;
+        // Circle-to-circle distance check (never bounding-box point-in-rect)
+        const dx = b.x - e.x, dy = b.y - e.y;
+        const r1 = b.width;       // bullet collision radius = bullet width
+        const r2 = e.size / 2;    // enemy collision radius = enemy size / 2
+        const rr = r1 + r2;
+        if (dx * dx + dy * dy < rr * rr) {
+          b.dead = true;
+          e.hp -= b.damage;
+          e.hitFlash = CONFIG.enemies.hitFlashFrames; // 3-frame white flash
+
+          // 3-5 spark particles at impact point
+          this.particles.spawnSparks(b.x, b.y, 3 + Math.floor(Math.random() * 3));
+
+          // Floating damage number: rises 60px over 1 second, yellow
+          this.damageNumbers.push({
+            x: b.x, y: b.y,
+            text: '-' + b.damage,
+            life: 1.0, maxLife: 1.0,
+            vy: -60,
+          });
+
+          // Hit sound (short noise burst)
+          this.audio.hit();
+
+          // Unleash chain reaction explosions on everything touched
+          if (this.unleash.active) {
+            this.chainExplode(e, CONFIG.unleash.chainDepth, new Set([e]));
+          }
+
+          if (e.hp <= 0) this.killEnemy(e);
+          break;
+        }
+      }
+    }
+  }
+
+  updatePlaying(dt, step) {
+    const w = this.canvas.width;
+    const h = this.canvas.height;
+
+    // Unleash countdown
+    if (this.unleash.active) {
+      this.unleash.timer -= dt;
+      if (this.unleash.timer <= 0) {
+        this.unleash.active = false;
+        this.unleash.timer = 0;
+        this.audio.unleashStop();
+      }
+    }
+
+    this.player.update(dt, this.mouseX, this.mouseY, this.firing);
+    this.enemies.update(dt);
+    this.updateBullets(dt, step);
+    this.collideBullets();
+
+    // Ink blobs vs player (circle-to-circle)
+    for (const b of this.enemies.inkBlobs) {
+      const dx = b.x - this.player.x, dy = b.y - this.player.y;
+      const r1 = CONFIG.player.shipRadius;
+      const r2 = b.size / 2;
+      const rr = r1 + r2;
+      if (dx * dx + dy * dy < rr * rr) {
+        this.hitPlayer(CONFIG.player.inkDamage);
+        b.life = 0;
+      }
+    }
+    this.enemies.inkBlobs = this.enemies.inkBlobs.filter(b => b.life > 0);
+
+    // Player-enemy contact: ship radius + 30px buffer; screen shake on contact damage
+    for (const e of this.enemies.enemies) {
+      if (e.spawnDelay > 0) continue;
+      const dx = e.x - this.player.x, dy = e.y - this.player.y;
+      const r1 = CONFIG.player.shipRadius + CONFIG.player.contactBuffer;
+      const r2 = e.size / 2;
+      const rr = r1 + r2;
+      if (dx * dx + dy * dy < rr * rr && e.contactCooldown <= 0) {
+        this.hitPlayer(CONFIG.player.contactDamage);
+        e.contactCooldown = CONFIG.enemies.contactCooldown;
+      }
+    }
+
+    // Boss tentacle tips contact
+    const boss = this.enemies.boss;
+    if (boss && boss.tentacleTips) {
+      for (const tip of boss.tentacleTips) {
+        const dx = tip.x - this.player.x, dy = tip.y - this.player.y;
+        const r1 = CONFIG.player.shipRadius;
+        const r2 = 10;
+        const rr = r1 + r2;
+        if (dx * dx + dy * dy < rr * rr && boss.tentacleCooldown <= 0) {
+          this.hitPlayer(CONFIG.player.tentacleDamage);
+          boss.tentacleCooldown = 0.8;
+        }
+      }
+    }
+
+    // Orb pickups: drift downward, sparkle, collect with circle collision
+    for (const p of this.pickups) {
+      p.age += dt;
+      p.y += p.vy * step;
+      p.x = p.baseX + Math.sin(p.age * 2 + p.phase) * 10;
+      p.sparkTimer -= dt;
+      if (p.sparkTimer <= 0) {
+        p.sparkTimer = 0.35;
+        this.particles.spawnPowerupSparkle(p.x, p.y);
+      }
+    }
+    this.pickups = this.pickups.filter(p => p.y < h + p.size);
+    for (const p of this.pickups) {
+      const dx = p.x - this.player.x, dy = p.y - this.player.y;
+      const r1 = CONFIG.player.shipRadius;
+      const r2 = p.size / 2;
+      const rr = r1 + r2;
+      if (dx * dx + dy * dy < rr * rr) {
+        this.collectOrb(p);
+      }
+    }
+  }
+
+  updateDamageNumbers(dt) {
+    for (const d of this.damageNumbers) {
+      d.y += d.vy * dt;
+      d.life -= dt;
+    }
+    this.damageNumbers = this.damageNumbers.filter(d => d.life > 0);
+  }
+
+  updateShakeFlash(dt) {
+    const step = dt * 60;
+    if (this.shake > 0) this.shake *= Math.pow(CONFIG.shake.decay, step);
+    if (this.shake < 0.1) this.shake = 0;
+    if (this.flash > 0) this.flash *= Math.pow(CONFIG.flash.decay, step);
+    if (this.flash < 0.01) this.flash = 0;
+  }
+
+  update(dt) {
+    const step = dt * 60;
+    if (this.state === 'paused') {
+      this.updateShakeFlash(dt);
+      return;
+    }
+    this.background.update(dt, this.mouseX, this.mouseY);
+    this.particles.update(dt);
+    this.updateDamageNumbers(dt);
+    this.updateShakeFlash(dt);
+    if (this.state === 'playing') {
+      this.updatePlaying(dt, step);
+    }
+  }
+
+  drawBullets(ctx) {
+    for (const b of this.bullets) {
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.rotate(b.angle);
+      ctx.shadowColor = b.color;
+      ctx.shadowBlur = b.type === 'beam' ? 18 : (b.type === 'missile' ? 12 : 8);
+      ctx.fillStyle = b.color;
+      const wv = b.width;
+      ctx.fillRect(-wv / 2, -wv * 1.6, wv, wv * 3.2);
+      if (b.type === 'beam') {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(-wv * 0.25, -wv * 1.6, wv * 0.5, wv * 3.2);
+      }
+      ctx.restore();
+    }
+  }
+
+  drawPickups(ctx) {
+    for (const p of this.pickups) {
+      const pulse = 0.85 + 0.15 * Math.sin(p.age * 6);
+      const r = p.size * pulse;
+      ctx.save();
+      ctx.shadowColor = CONFIG.palette.gold;
+      ctx.shadowBlur = 18;
+      const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+      g.addColorStop(0, 'rgba(255,255,255,0.95)');
+      g.addColorStop(0.35, 'rgba(255,209,102,0.85)');
+      g.addColorStop(1, 'rgba(255,209,102,0.05)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  drawDamageNumbers(ctx) {
+    ctx.save();
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const d of this.damageNumbers) {
+      ctx.globalAlpha = Math.max(0, d.life / d.maxLife);
+      ctx.fillStyle = CONFIG.palette.gold;
+      ctx.shadowColor = CONFIG.palette.gold;
+      ctx.shadowBlur = 6;
+      ctx.fillText(d.text, d.x, d.y);
+    }
+    ctx.restore();
+  }
+
+  draw() {
+    const ctx = this.ctx;
+    const w = this.canvas.width;
+    const h = this.canvas.height;
+    const sceneCtx = this.sceneCtx;
+
+    // Background mouse-reactive parallax fields
+    this.background._mouseX = this.mouseX;
+    this.background._mouseY = this.mouseY;
+
+    // Render world into offscreen scene canvas
+    sceneCtx.clearRect(0, 0, w, h);
+    this.background.draw(sceneCtx);
+    this.enemies.draw(sceneCtx);
+    this.drawBullets(sceneCtx);
+    this.drawPickups(sceneCtx);
+    if (this.state === 'playing' || this.state === 'paused') {
+      this.player.render(sceneCtx);
+    }
+    // MUST be called in the main draw loop — otherwise no particles render
+    this.particles.draw(sceneCtx);
+    this.drawDamageNumbers(sceneCtx);
+
+    // Composite onto main canvas with screen shake
+    ctx.fillStyle = CONFIG.background;
+    ctx.fillRect(0, 0, w, h);
+    const sx = this.shake > 0 ? (Math.random() * 2 - 1) * this.shake : 0;
+    const sy = this.shake > 0 ? (Math.random() * 2 - 1) * this.shake : 0;
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.drawImage(this.sceneCanvas, 0, 0);
+
+    // Subtle chromatic aberration screen effect during unleash
+    if (this.unleash.active && this.state === 'playing') {
+      ctx.globalCompositeOperation = 'screen';
+      ctx.globalAlpha = 0.14;
+      ctx.drawImage(this.sceneCanvas, 3, 0);
+      ctx.drawImage(this.sceneCanvas, -3, 0);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    ctx.restore();
+
+    // UI overlays (drawn without world shake)
+    if (this.state === 'menu') {
+      this.ui.drawStartScreen(ctx, this.time);
+    } else if (this.state === 'playing') {
+      this.ui.drawHUD(ctx);
+      this.ui.drawBossBar(ctx);
+      this.ui.drawHealthBar(ctx);
+      this.ui.drawUnleashMeter(ctx);
+    } else if (this.state === 'paused') {
+      this.ui.drawHUD(ctx);
+      this.ui.drawHealthBar(ctx);
+      this.ui.drawPause(ctx);
+    } else if (this.state === 'gameover') {
+      ctx.save();
+      ctx.translate(sx * 0.5, sy * 0.5);
+      this.ui.drawGameOver(ctx);
+      ctx.restore();
+    }
+
+    // Screen flash overlay on player hit
+    if (this.flash > 0.01) {
+      ctx.fillStyle = `rgba(255,255,255,${this.flash})`;
+      ctx.fillRect(0, 0, w, h);
+    }
+  }
+
+  loop(now) {
+    const dt = Math.min(0.05, (now - this.lastTime) / 1000);
+    this.lastTime = now;
+    this.time += dt;
+    this.update(dt);
+    this.draw();
+    requestAnimationFrame(this.loop);
+  }
+}
+
+window.addEventListener('load', () => {
+  const game = new Game();
+  game.init();
+  window.GAME = game;
+});
+
+  </script>
+</body>
+</html>
