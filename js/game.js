@@ -297,15 +297,26 @@ class Game {
 
     // Three consecutive yellow bonuses -> blue protective shell for 5 seconds
     this.yellowStreak += 1;
-    if (this.yellowStreak >= CONFIG.shield.requiredBonuses) {
-      this.yellowStreak = 0;
+    if (this.yellowStreak === CONFIG.shield.requiredBonuses) {
       this.activateShield();
+    }
+    // Five consecutive yellow bonuses -> full health restore
+    if (this.yellowStreak >= CONFIG.shield.restoreBonuses) {
+      this.yellowStreak = 0;
+      this.restoreHealth();
     }
   }
 
   activateShield() {
     this.shield.active = true;
     this.shield.timer = CONFIG.shield.duration;
+    this.audio.powerup();
+    this.particles.spawnPowerupSparkle(this.player.x, this.player.y);
+    this.particles.spawnPowerupSparkle(this.player.x, this.player.y);
+  }
+
+  restoreHealth() {
+    this.player.health = CONFIG.player.maxHealth;
     this.audio.powerup();
     this.particles.spawnPowerupSparkle(this.player.x, this.player.y);
     this.particles.spawnPowerupSparkle(this.player.x, this.player.y);
@@ -508,9 +519,21 @@ class Game {
       if (shieldActive) {
         const sr = shieldRad + e.size / 2;
         if (dx * dx + dy * dy < sr * sr) {
-          // Enemy breaks against the shield
-          this.particles.spawnSparks(e.x, e.y, CONFIG.shield.impactSparks + 1);
-          this.killEnemy(e);
+          // Shielded ship is not damaged; enemy hp decreases instead
+          if (e.contactCooldown <= 0) {
+            e.hp -= CONFIG.shield.collisionDamage;
+            e.hitFlash = CONFIG.enemies.hitFlashFrames;
+            e.contactCooldown = CONFIG.shield.collisionCooldown;
+            this.particles.spawnSparks(e.x, e.y, CONFIG.shield.impactSparks + 1);
+            this.damageNumbers.push({
+              x: e.x, y: e.y,
+              text: '-' + CONFIG.shield.collisionDamage,
+              life: 1.0, maxLife: 1.0,
+              vy: -60,
+            });
+            this.audio.hit();
+            if (e.hp <= 0) this.killEnemy(e);
+          }
           continue;
         }
       }
@@ -531,7 +554,21 @@ class Game {
         if (shieldActive) {
           const sr = shieldRad + 10;
           if (dx * dx + dy * dy < sr * sr) {
-            this.particles.spawnSparks(tip.x, tip.y, CONFIG.shield.impactSparks);
+            // Shield blocks tentacle tip; boss hp decreases instead
+            if (boss.tentacleCooldown <= 0) {
+              boss.hp -= CONFIG.shield.collisionDamage;
+              boss.hitFlash = CONFIG.enemies.hitFlashFrames;
+              boss.tentacleCooldown = CONFIG.shield.collisionCooldown;
+              this.particles.spawnSparks(tip.x, tip.y, CONFIG.shield.impactSparks);
+              this.damageNumbers.push({
+                x: tip.x, y: tip.y,
+                text: '-' + CONFIG.shield.collisionDamage,
+                life: 1.0, maxLife: 1.0,
+                vy: -60,
+              });
+              this.audio.hit();
+              if (boss.hp <= 0) { this.killEnemy(boss); break; }
+            }
             continue;
           }
         }

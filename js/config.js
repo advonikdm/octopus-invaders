@@ -117,12 +117,15 @@ const CONFIG = {
 
   // ── Shield (3 consecutive yellow bonuses) ───────
   shield: {
-    requiredBonuses: 3,
+    requiredBonuses: 3,      // 3 consecutive yellow bonuses -> shield
+    restoreBonuses: 5,       // 5 consecutive yellow bonuses -> full health restore
     duration: 5,             // seconds
     ringRadiusStart: 38,     // slightly smaller than green unleash ring (46)
     ringRadiusEnd: 14,       // shrinks like green ring (16)
     color: '#5AA9FF',        // blue protective shell
     impactSparks: 4,
+    collisionDamage: 25,     // enemy hp damage when touching shield
+    collisionCooldown: 0.8,  // seconds between shield collision damage ticks per enemy
   },
 
   // ── Particles ───────────────────────────────────

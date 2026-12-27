@@ -33,7 +33,7 @@ OCTOPUS INVADERS — top-down вертикальный space shooter. Игрок
   - Tier 3 — full delta wing, triple spread shot, gold glow.
   - Tier 4 — final form, homing missiles + spread, white glow + rainbow edge shimmer.
 - **UNLEASH mode** — сбор glowing orb pickup (дропают medium/boss) включает 5 секунд: massive spread beams, white-hot ship glow, chain-reaction explosions на всё задетое, 3× score multiplier, subtle chromatic aberration, green countdown ring вокруг корабля (сжимается).
-- **Shield (3 consecutive yellow bonuses)** — при взятии 3 подряд жёлтых orb-бонусов активируется синяя защитная оболочка на 5 секунд: radius 38→14 (чуть меньше green ring 46→16), сжимается как green ring; блокирует ink blobs и разбивает врагов об оболочку; boss tentacle tips тоже блокируются.
+- **Shield (3 consecutive yellow bonuses)** — при взятии 3 подряд жёлтых orb-бонусов активируется синяя защитная оболочка на 5 секунд: radius 38→14 (чуть меньше green ring 46→16), сжимается как green ring; блокирует ink blobs и при столкновении защищённого корабля здоровье корабля не меняется, а здоровье врага уменьшается; при 5 подряд жёлтых бонусах здоровье корабля полностью восстанавливается.
 - **Score / combo** — серия убийств без получения урона повышает combo multiplier; урон сбрасывает combo.
 - **Hit feedback** — враг вспыхивает белым на 3 кадра (`hitFlash`), 3–5 sparks, floating yellow damage number (`-10`, rising 60px за 1 секунду), hit sound.
 - **Health / game over** — health bar внизу по центру; game over показывает final score, level reached, enemies killed; click/tap restart.
@@ -59,11 +59,11 @@ OCTOPUS INVADERS — top-down вертикальный space shooter. Игрок
 
 ## Защитная оболочка (shield)
 
-При взятии **трёх подряд жёлтых бонусов** (orb pickup; `yellowStreak` 1→2→3, сброс при получении урона или пропущенном бонусе) активируется синяя защитная оболочка на **5 секунд**:
+При взятии **трёх подряд жёлтых бонусов** (orb pickup; `yellowStreak` 1→2→3) активируется синяя защитная оболочка на **5 секунд**. При взятии **пяти подряд жёлтых бонусов** (`yellowStreak` 1→2→3→4→5) здоровье корабля полностью восстанавливается до `maxHealth`, после чего streak сбрасывается. Streak сбрасывается при получении урона или пропущенном бонусе.
 
 - **Синий круг вокруг корабля**: radius 38→14 (зелёный unleash-ring 46→16 — shield чуть меньшего диаметра), сжимается по timer fraction так же, как зелёный ring.
 - **Патроны врага (ink blobs) не пробивают оболочку**: при касании shield boundary blob уничтожается, sparks, урон игроку не наносится.
-- **Враги разбиваются об оболочку**: enemy touching shield уничтожается через `killEnemy` (explosion, score/combo, medium split/boss orb); health игрока не меняется. Boss tentacle tips тоже блокируются.
+- **Столкновение защищённого корабля с врагом**: здоровье корабля остаётся прежним, а здоровье врага уменьшается на `collisionDamage=25` (cooldown 0.8s, hitFlash 3 кадра, sparks, floating `-25`). Если hp врага ≤ 0 — `killEnemy` (explosion, score/combo, medium split/boss orb). Boss body и tentacle tips тоже уменьшают hp boss, не нанося урон кораблю.
 - **5 секунд**: timer уменьшается каждый кадр; при 0 shield inactive, синий ring исчезает.
 - **Тряска экрана уменьшена в 2 раза**: base 1.5 (было 3), perSize 0.06 (было 0.12), max 13 (было 26), gameover 9 (было 18); hitPlayer shake 3 (было 6); shield block shake 1 (было 2).
 
@@ -145,7 +145,7 @@ Scripts are classic `<script>` tags loaded in dependency order (`config > audio 
 - Headless Chrome smoke-тест (file:// и hosted GitHub Pages): меню → клик/touch start → score 21, 8 врагов, 10 пуль, 140 частиц, audio running; ESC pause/resume; medium split → 2 baby + orb; orb collect → unleash 5s; chain reaction hp 30→5; boss level 5 (hp 680, 8 tentacle tips); unleash beams; tier 4 homing missiles; hit feedback (`hitFlash=3`, `-10`, `vy=-60`); background stars/nebula/planet move downward; comet vx/vy positive; gameover/restart; touch start/move/end.
 - GitHub Pages: status `built`, URL отвечает 200; hosted страница мульти-файловая — 8 внешних скриптов (`js/config.js` … `js/game.js`), `css/styles.css` и `OCTOPUS_INVADERS.html` тоже 200.
 - Portrait mobile smoke-тест (Chrome headless 390×844 + touch emulation): `mobilePortrait=true`, `touchUI=true`; unleash beams 5 шт., max deviation 0.06 rad (desktop 0.21 rad); tier 4 max deviation 0.162 rad; chain neighbor на 100px не задет (hp unchanged); boss size 127.5, hp 782, tentacle tips 8; UI metrics: title 316px, boss bar 350px, health bar 280px — всё помещается в 390px; touch start/move/end работает.
-- Shield smoke-тест: 3 consecutive bonuses → `yellowStreak` 1→2→0, shield active timer 5, radius 38; через 2.5s timer 2.48, radius 25.92; ink blob blocked (health 100, blobs 0); enemy break (enemies 0, killed 1, score 30, shake 3.66); boss break (boss null, pickups 1); expire inactive; ring pixel blue `[71,128,185,255]`; hitShake 3, gameOverShake 9.
+- Shield smoke-тест: 5 consecutive bonuses → steps `yellowStreak` 1→2→3→4→0; shield active at 3 (timer 5, radius 38); health 40→100 at 5; ink blob blocked (health 100, blobs 0); shield collision enemy hp 30→5, health 100, enemy alive, hitFlash 3, damage `-25`; second collision kills enemy (enemies 0, killed 1, score 30, shake 3.66); boss collision hp 600→550, health 100; tentacle collision hp 600→575, health 100; expire inactive; ring pixel blue `[35,68,93,255]`; hitShake 3, gameOverShake 9.
 
 ## Лицензия
 
