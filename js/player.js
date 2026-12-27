@@ -285,5 +285,23 @@ class Player {
       ctx.stroke();
       ctx.restore();
     }
+    // Shield blue ring: slightly smaller than green ring, shrinks the same way
+    if (this.game.shield.active) {
+      const frac = Math.max(0, Math.min(1, this.game.shield.timer / CONFIG.shield.duration));
+      const radius = this.game.shieldRadius();
+      ctx.save();
+      ctx.strokeStyle = CONFIG.shield.color;
+      ctx.shadowColor = CONFIG.shield.color;
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, radius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+      ctx.stroke();
+      ctx.globalAlpha = 0.25;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 }

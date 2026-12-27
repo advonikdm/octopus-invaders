@@ -115,6 +115,16 @@ const CONFIG = {
     chainDepth: 3,
   },
 
+  // ── Shield (3 consecutive yellow bonuses) ───────
+  shield: {
+    requiredBonuses: 3,
+    duration: 5,             // seconds
+    ringRadiusStart: 38,     // slightly smaller than green unleash ring (46)
+    ringRadiusEnd: 14,       // shrinks like green ring (16)
+    color: '#5AA9FF',        // blue protective shell
+    impactSparks: 4,
+  },
+
   // ── Particles ───────────────────────────────────
   particles: {
     engineTrailLife: 0.32,
@@ -171,11 +181,11 @@ const CONFIG = {
 
   // ── Screen shake / flash ────────────────────────
   shake: {
-    base: 3,
-    perSize: 0.12,           // shake magnitude = base + enemySize * perSize
+    base: 1.5,               // halved intensity (was 3)
+    perSize: 0.06,           // halved intensity (was 0.12)
     decay: 0.9,              // multiplier per frame-ish
-    max: 26,
-    gameover: 18,
+    max: 13,                 // halved intensity (was 26)
+    gameover: 9,             // halved intensity (was 18)
   },
   flash: { playerHitAlpha: 0.35, decay: 0.92 },
 };

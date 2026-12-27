@@ -27,6 +27,8 @@ class Game {
     this.shake = 0;
     this.flash = 0;
     this.unleash = { active: false, timer: 0 };
+    this.shield = { active: false, timer: 0 };
+    this.yellowStreak = 0;
     this.audio = null;
     this.particles = null;
     this.background = null;
@@ -76,6 +78,8 @@ class Game {
     this.shake = 0;
     this.flash = 0;
     this.unleash = { active: false, timer: 0 };
+    this.shield = { active: false, timer: 0 };
+    this.yellowStreak = 0;
     this.time = 0;
     this.lastTime = performance.now();
 
@@ -189,6 +193,8 @@ class Game {
     this.shake = 0;
     this.flash = 0;
     this.unleash = { active: false, timer: 0 };
+    this.shield = { active: false, timer: 0 };
+    this.yellowStreak = 0;
     this.time = 0;
     this.firing = false;
     this.audio.init();
@@ -205,6 +211,9 @@ class Game {
     this.firing = false;
     this.unleash.active = false;
     this.unleash.timer = 0;
+    this.shield.active = false;
+    this.shield.timer = 0;
+    this.yellowStreak = 0;
     this.audio.unleashStop();
     this.audio.bossMusicStop();
     this.shake = CONFIG.shake.gameover;
@@ -233,8 +242,9 @@ class Game {
     if (this.state !== 'playing') return;
     this.player.health = Math.max(0, this.player.health - amount);
     this.flash = CONFIG.flash.playerHitAlpha;
-    this.addShake(6);
+    this.addShake(3); // halved from 6
     this.combo = 0;
+    this.yellowStreak = 0; // consecutive yellow bonuses reset on damage
     this.audio.hit();
     if (this.player.health <= 0) this.gameOver();
   }
@@ -284,6 +294,27 @@ class Game {
     this.audio.unleashStart();
     this.particles.spawnPowerupSparkle(p.x, p.y);
     this.particles.spawnPowerupSparkle(p.x, p.y);
+
+    // Three consecutive yellow bonuses -> blue protective shell for 5 seconds
+    this.yellowStreak += 1;
+    if (this.yellowStreak >= CONFIG.shield.requiredBonuses) {
+      this.yellowStreak = 0;
+      this.activateShield();
+    }
+  }
+
+  activateShield() {
+    this.shield.active = true;
+    this.shield.timer = CONFIG.shield.duration;
+    this.audio.powerup();
+    this.particles.spawnPowerupSparkle(this.player.x, this.player.y);
+    this.particles.spawnPowerupSparkle(this.player.x, this.player.y);
+  }
+
+  /** Current shield radius: shrinks like the green unleash ring, slightly smaller. */
+  shieldRadius() {
+    const frac = Math.max(0, Math.min(1, this.shield.timer / CONFIG.shield.duration));
+    return CONFIG.shield.ringRadiusEnd + (CONFIG.shield.ringRadiusStart - CONFIG.shield.ringRadiusEnd) * frac;
   }
 
   killEnemy(enemy) {
@@ -430,14 +461,36 @@ class Game {
       }
     }
 
+    // Shield countdown (5 seconds, blue ring shrinks like green ring)
+    if (this.shield.active) {
+      this.shield.timer -= dt;
+      if (this.shield.timer <= 0) {
+        this.shield.active = false;
+        this.shield.timer = 0;
+      }
+    }
+
     this.player.update(dt, this.mouseX, this.mouseY, this.firing);
     this.enemies.update(dt);
     this.updateBullets(dt, step);
     this.collideBullets();
 
-    // Ink blobs vs player (circle-to-circle)
+    // Ink blobs vs shield / player (circle-to-circle)
+    const shieldActive = this.shield.active;
+    const shieldRad = shieldActive ? this.shieldRadius() : 0;
     for (const b of this.enemies.inkBlobs) {
       const dx = b.x - this.player.x, dy = b.y - this.player.y;
+      if (shieldActive) {
+        const sr = shieldRad + b.size / 2;
+        if (dx * dx + dy * dy < sr * sr) {
+          // Enemy bullet is blocked/destroyed by shield
+          b.life = 0;
+          this.particles.spawnSparks(b.x, b.y, CONFIG.shield.impactSparks);
+          this.addShake(1); // halved from 2
+          this.audio.hit();
+          continue;
+        }
+      }
       const r1 = CONFIG.player.shipRadius;
       const r2 = b.size / 2;
       const rr = r1 + r2;
@@ -448,10 +501,19 @@ class Game {
     }
     this.enemies.inkBlobs = this.enemies.inkBlobs.filter(b => b.life > 0);
 
-    // Player-enemy contact: ship radius + 30px buffer; screen shake on contact damage
-    for (const e of this.enemies.enemies) {
+    // Shield breaks enemies that touch it; otherwise player-enemy contact damage
+    for (const e of this.enemies.enemies.slice()) {
       if (e.spawnDelay > 0) continue;
       const dx = e.x - this.player.x, dy = e.y - this.player.y;
+      if (shieldActive) {
+        const sr = shieldRad + e.size / 2;
+        if (dx * dx + dy * dy < sr * sr) {
+          // Enemy breaks against the shield
+          this.particles.spawnSparks(e.x, e.y, CONFIG.shield.impactSparks + 1);
+          this.killEnemy(e);
+          continue;
+        }
+      }
       const r1 = CONFIG.player.shipRadius + CONFIG.player.contactBuffer;
       const r2 = e.size / 2;
       const rr = r1 + r2;
@@ -461,11 +523,18 @@ class Game {
       }
     }
 
-    // Boss tentacle tips contact
+    // Boss tentacle tips: shield blocks them, otherwise damage
     const boss = this.enemies.boss;
     if (boss && boss.tentacleTips) {
       for (const tip of boss.tentacleTips) {
         const dx = tip.x - this.player.x, dy = tip.y - this.player.y;
+        if (shieldActive) {
+          const sr = shieldRad + 10;
+          if (dx * dx + dy * dy < sr * sr) {
+            this.particles.spawnSparks(tip.x, tip.y, CONFIG.shield.impactSparks);
+            continue;
+          }
+        }
         const r1 = CONFIG.player.shipRadius;
         const r2 = 10;
         const rr = r1 + r2;
@@ -487,6 +556,8 @@ class Game {
         this.particles.spawnPowerupSparkle(p.x, p.y);
       }
     }
+    const missed = this.pickups.some(p => p.y >= h + p.size);
+    if (missed) this.yellowStreak = 0; // missed yellow bonus breaks consecutive streak
     this.pickups = this.pickups.filter(p => p.y < h + p.size);
     for (const p of this.pickups) {
       const dx = p.x - this.player.x, dy = p.y - this.player.y;
