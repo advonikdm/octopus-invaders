@@ -203,6 +203,23 @@ const CONFIG = {
     comboMax: 30,
   },
 
+  // ── Mobile portrait adaptation ──────────────────
+  mobile: {
+    portraitMaxWidth: 700,      // phone portrait width threshold
+    enemyScale: 0.85,           // smaller enemies on portrait phones (harder to hit)
+    enemySpeedBonus: 0.15,      // enemies move faster on portrait phones
+    enemyHpScale: 1.15,         // slightly tougher enemies on portrait phones
+    waveMargin: 30,             // enemies spread wider relative to narrow screen
+    spreadScale: 0.45,          // tier bullet spread narrowed on portrait phones
+    unleashBeamSpread: 0.12,    // 3.5× narrower than desktop 0.42 — bunch no longer covers screen
+    unleashChainRadius: 65,     // smaller chain reaction radius on portrait phones
+    unleashChainDamage: 20,
+    unleashChainDepth: 2,
+    hudFont: '16px monospace',
+    previewScale: 0.8,
+    subtitleFont: '14px monospace',
+  },
+
   // ── Screen shake / flash ────────────────────────
   shake: {
     base: 3,
@@ -213,6 +230,19 @@ const CONFIG = {
   },
   flash: { playerHitAlpha: 0.35, decay: 0.92 },
 };
+
+/** True on touch-capable devices (iPhone/iPad/Android phones). */
+function isTouchDevice() {
+  return ((navigator.maxTouchPoints || 0) > 0) ||
+    (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+}
+
+/** True on touch devices held in portrait orientation with phone-width screen. */
+function isMobilePortrait() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  return isTouchDevice() && w <= CONFIG.mobile.portraitMaxWidth && h > w;
+}
 
 
 /**
@@ -1063,7 +1093,7 @@ class EnemyManager {
 
     if (bossLevel) {
       // Mini-swarm of fast small octopi rushes in right before the boss wave
-      const margin = 60;
+      const margin = this.game.mobilePortrait ? CONFIG.mobile.waveMargin : 60;
       for (let i = 0; i < CONFIG.waves.rushCount; i++) {
         const x = margin + (i / Math.max(1, CONFIG.waves.rushCount - 1)) * (w - margin * 2);
         this.waveQueue.push({
@@ -1086,7 +1116,7 @@ class EnemyManager {
     for (let wi = 0; wi < CONFIG.waves.wavesPerLevel; wi++) {
       const pattern = patterns[(level + wi) % patterns.length];
       const count = Math.min(CONFIG.waves.maxCount, CONFIG.waves.baseCount + level * CONFIG.waves.countPerLevel);
-      const margin = 60;
+      const margin = this.game.mobilePortrait ? CONFIG.mobile.waveMargin : 60;
       for (let i = 0; i < count; i++) {
         let type = 'small';
         if (i % 5 === 4) type = 'medium';
@@ -1114,13 +1144,15 @@ class EnemyManager {
   }
 
   makeEnemy(type, x, delay, params) {
+    const mobile = this.game.mobilePortrait;
     const sizes = CONFIG.enemies.sizes;
-    const size = sizes[type];
+    const size = sizes[type] * (mobile ? CONFIG.mobile.enemyScale : 1);
     const stats = CONFIG.enemies[type];
-    const speedScale = 1 + this.level * CONFIG.enemies.levelSpeedScale;
-    const hp = type === 'boss'
+    const speedScale = 1 + this.level * CONFIG.enemies.levelSpeedScale + (mobile ? CONFIG.mobile.enemySpeedBonus : 0);
+    const hpBase = type === 'boss'
       ? CONFIG.enemies.boss.hp + Math.floor(this.level / CONFIG.boss.everyLevels) * 80
       : stats.hp;
+    const hp = hpBase * (mobile ? CONFIG.mobile.enemyHpScale : 1);
     const speed = stats.speed * speedScale;
     return {
       type, x, y: -size, size, hp, maxHp: hp, color: stats.color,
@@ -1143,7 +1175,7 @@ class EnemyManager {
   /** Spawn a baby octopus directly (used when a medium octopus splits on death). */
   spawnBaby(x, y, offset) {
     const stats = CONFIG.enemies.baby;
-    const speedScale = 1 + this.level * CONFIG.enemies.levelSpeedScale;
+    const speedScale = 1 + this.level * CONFIG.enemies.levelSpeedScale + (this.game.mobilePortrait ? CONFIG.mobile.enemySpeedBonus : 0);
     const baby = this.makeEnemy('baby', x + offset, 0, { amp: 14, freq: 0.08, phase: Math.random() * Math.PI * 2 });
     baby.y = y;
     baby.speed = stats.speed * speedScale;
@@ -1191,9 +1223,10 @@ class EnemyManager {
     const dy = player.y - bottomY;
     const baseAng = Math.atan2(dy, dx);
     const tips = [];
+    const reach = cfg.tentacleReach * (this.game.mobilePortrait ? CONFIG.mobile.enemyScale : 1);
     for (let i = 0; i < 8; i++) {
       const ang = baseAng + (i - 3.5) * 0.17;
-      const len = cfg.tentacleReach * (0.62 + 0.38 * Math.sin(e.age * 3.2 + i * 1.1));
+      const len = reach * (0.62 + 0.38 * Math.sin(e.age * 3.2 + i * 1.1));
       tips.push({ x: e.x + Math.cos(ang) * len, y: bottomY + Math.sin(ang) * len });
     }
     e.tentacleTips = tips;
@@ -1556,18 +1589,21 @@ class Player {
   shoot() {
     const tier = this.tier;
     const level = this.game.level;
-    const extraSpread = Math.min(0.35, CONFIG.upgrades.spreadPerLevel * level);
+    const mobile = this.game.mobilePortrait;
+    const spreadScale = mobile ? CONFIG.mobile.spreadScale : 1;
+    const extraSpread = Math.min(0.35, CONFIG.upgrades.spreadPerLevel * level) * spreadScale;
     const grid = SHIP_GRIDS[tier];
     const noseY = this.y - (grid.length * SHIP_CELL) / 2 + 4;
     const speeds = CONFIG.bullets.speeds;
     const unleash = this.game.unleash.active;
 
-    // Unleash mode: massive spread beams
+    // Unleash mode: massive spread beams (narrower bunch on portrait phones)
     if (unleash) {
       const count = CONFIG.unleash.beamCount;
+      const beamSpread = mobile ? CONFIG.mobile.unleashBeamSpread : CONFIG.unleash.beamSpread;
       for (let i = 0; i < count; i++) {
         const t = i / Math.max(1, count - 1) - 0.5;
-        const angle = -Math.PI / 2 + t * CONFIG.unleash.beamSpread;
+        const angle = -Math.PI / 2 + t * beamSpread;
         this.game.spawnBullet(this.x, noseY, angle, speeds[4], CONFIG.bullets.beamWidth, CONFIG.palette.white, CONFIG.bullets.beamDamage, false, 'beam');
       }
       this.game.audio.laser(4);
@@ -1580,19 +1616,19 @@ class Player {
       this.game.spawnBullet(this.x, noseY, angle, speeds[1], CONFIG.bullets.width, CONFIG.palette.cyan, CONFIG.bullets.damage, false, 'bullet');
     } else if (tier === 2) {
       // Tier 2: wider wings, dual cannons, green glow
-      const base = CONFIG.upgrades.tierSpread[2] + extraSpread;
+      const base = CONFIG.upgrades.tierSpread[2] * spreadScale + extraSpread;
       const off = 6;
       this.game.spawnBullet(this.x - off, noseY, -Math.PI / 2 - base, speeds[2], CONFIG.bullets.width, CONFIG.palette.green, CONFIG.bullets.damage, false, 'bullet');
       this.game.spawnBullet(this.x + off, noseY, -Math.PI / 2 + base, speeds[2], CONFIG.bullets.width, CONFIG.palette.green, CONFIG.bullets.damage, false, 'bullet');
     } else if (tier === 3) {
       // Tier 3: full delta wing, triple spread shot, gold glow
-      const base = CONFIG.upgrades.tierSpread[3] + extraSpread;
+      const base = CONFIG.upgrades.tierSpread[3] * spreadScale + extraSpread;
       for (const a of [-base, 0, base]) {
         this.game.spawnBullet(this.x, noseY, -Math.PI / 2 + a, speeds[3], CONFIG.bullets.width, CONFIG.palette.gold, CONFIG.bullets.damage, false, 'bullet');
       }
     } else {
       // Tier 4: final form, homing missiles + spread, white glow with rainbow edge shimmer
-      const base = CONFIG.upgrades.tierSpread[4] + extraSpread;
+      const base = CONFIG.upgrades.tierSpread[4] * spreadScale + extraSpread;
       const angles = [-base, -base * 0.5, base * 0.5, base];
       for (let i = 0; i < angles.length; i++) {
         const homing = (i === 1 || i === 2);
@@ -1680,8 +1716,9 @@ class UI {
   drawHUD(ctx) {
     const ui = CONFIG.ui;
     const w = this.game.canvas.width;
+    const font = this.game.mobilePortrait ? CONFIG.mobile.hudFont : ui.font;
     ctx.save();
-    ctx.font = ui.font;
+    ctx.font = font;
     ctx.textBaseline = 'alphabetic';
     ctx.shadowBlur = 6;
 
@@ -1710,7 +1747,7 @@ class UI {
     const ui = CONFIG.ui;
     const w = this.game.canvas.width;
     const h = this.game.canvas.height;
-    const barW = ui.healthBarWidth;
+    const barW = Math.min(ui.healthBarWidth, w - 60);
     const barH = ui.healthBarHeight;
     const x = w / 2 - barW / 2;
     const y = h - ui.healthBarBottomOffset - barH;
@@ -1741,7 +1778,7 @@ class UI {
     const ui = CONFIG.ui;
     const w = this.game.canvas.width;
     const h = this.game.canvas.height;
-    const barW = ui.healthBarWidth;
+    const barW = Math.min(ui.healthBarWidth, w - 60);
     const barH = ui.unleashBarHeight;
     const healthY = h - ui.healthBarBottomOffset - ui.healthBarHeight;
     const y = healthY - 24;
@@ -1773,7 +1810,7 @@ class UI {
     if (!boss || boss.hp <= 0) return;
     const cfg = CONFIG.boss;
     const w = this.game.canvas.width;
-    const barW = cfg.barWidth;
+    const barW = Math.min(cfg.barWidth, w - 40);
     const barH = cfg.barHeight;
     const x = w / 2 - barW / 2;
     const y = cfg.barY;
@@ -1814,21 +1851,23 @@ class UI {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
 
-    // Pulsing glow title
+    // Pulsing glow title (font shrinks on narrow portrait screens so it fits)
     const pulse = 0.5 + 0.5 * Math.sin(time * 2.4);
-    ctx.font = ui.titleFont;
+    const titleSize = Math.max(20, Math.min(56, Math.floor((w - 40) / (16 * 0.6))));
+    ctx.font = 'bold ' + titleSize + 'px monospace';
     ctx.fillStyle = CONFIG.palette.cyan;
     ctx.shadowColor = CONFIG.palette.cyan;
     ctx.shadowBlur = 14 + pulse * 18;
     ctx.fillText('OCTOPUS INVADERS', w / 2, h * 0.24);
 
-    // All 4 octopus types as pixel-art previews
+    // All 4 octopus types as pixel-art previews (scaled down on portrait phones)
     const previewY = h * 0.48;
+    const previewScale = this.game.mobilePortrait ? CONFIG.mobile.previewScale : 1;
     const previews = [
-      { type: 'small', size: 56, fx: 0.24, color: CONFIG.enemies.small.color },
-      { type: 'medium', size: 76, fx: 0.44, color: CONFIG.enemies.medium.color },
-      { type: 'baby', size: 40, fx: 0.62, color: CONFIG.enemies.baby.color },
-      { type: 'boss', size: 110, fx: 0.80, color: CONFIG.enemies.boss.color },
+      { type: 'small', size: 56 * previewScale, fx: 0.24, color: CONFIG.enemies.small.color },
+      { type: 'medium', size: 76 * previewScale, fx: 0.44, color: CONFIG.enemies.medium.color },
+      { type: 'baby', size: 40 * previewScale, fx: 0.62, color: CONFIG.enemies.baby.color },
+      { type: 'boss', size: 110 * previewScale, fx: 0.80, color: CONFIG.enemies.boss.color },
     ];
     const variant = Math.floor(time * 4) % 2;
     for (const p of previews) {
@@ -1853,14 +1892,17 @@ class UI {
     ctx.shadowColor = CONFIG.palette.gold;
     ctx.shadowBlur = 10;
     ctx.globalAlpha = alpha;
-    ctx.fillText('CLICK TO START', w / 2, h * 0.80);
+    ctx.fillText(this.game.touchUI ? 'TAP TO START' : 'CLICK TO START', w / 2, h * 0.80);
 
     // Controls hint
     ctx.globalAlpha = 0.8;
-    ctx.font = '15px monospace';
+    ctx.font = this.game.mobilePortrait ? CONFIG.mobile.subtitleFont : '15px monospace';
     ctx.fillStyle = CONFIG.palette.cyan;
     ctx.shadowBlur = 4;
-    ctx.fillText('Hold left click to fire · ESC to pause · survive the octopus waves', w / 2, h * 0.87);
+    const hint = this.game.touchUI
+      ? 'Touch: drag to steer · hold to fire'
+      : 'Hold left click to fire · ESC to pause · survive the octopus waves';
+    ctx.fillText(hint, w / 2, h * 0.87);
     ctx.restore();
   }
 
@@ -1881,7 +1923,7 @@ class UI {
     ctx.fillStyle = CONFIG.palette.gold;
     ctx.shadowColor = CONFIG.palette.gold;
     ctx.shadowBlur = 8;
-    ctx.fillText('ESC TO RESUME', w / 2, h * 0.50);
+    ctx.fillText(this.game.touchUI ? 'TAP TO RESUME' : 'ESC TO RESUME', w / 2, h * 0.50);
     ctx.restore();
   }
 
@@ -1915,7 +1957,7 @@ class UI {
     ctx.fillStyle = CONFIG.palette.cyan;
     ctx.shadowColor = CONFIG.palette.cyan;
     ctx.shadowBlur = 10;
-    ctx.fillText('CLICK TO RESTART', w / 2, h * 0.72);
+    ctx.fillText(this.game.touchUI ? 'TAP TO RESTART' : 'CLICK TO RESTART', w / 2, h * 0.72);
     ctx.restore();
   }
 }
@@ -1966,6 +2008,10 @@ class Game {
     this.canvas.width = window.innerWidth;
     this.canvas.height = window.innerHeight;
     this.ctx.imageSmoothingEnabled = false;
+
+    // Mobile portrait adaptation flags (touch device + portrait + phone-width screen)
+    this.touchUI = isTouchDevice();
+    this.mobilePortrait = isMobilePortrait();
 
     // Offscreen scene canvas for chromatic aberration compositing
     this.sceneCanvas = document.createElement('canvas');
@@ -2088,6 +2134,8 @@ class Game {
     this.sceneCanvas.width = w;
     this.sceneCanvas.height = h;
     this.sceneCtx.imageSmoothingEnabled = false;
+    this.touchUI = isTouchDevice();
+    this.mobilePortrait = isMobilePortrait();
     this.background.resize(w, h);
     this.player.x = Math.max(24, Math.min(w - 24, this.player.x));
     this.player.y = Math.max(40, Math.min(h - 150, this.player.y));
@@ -2239,14 +2287,16 @@ class Game {
       this.audio.explosion(source.size);
     }
     if (depth <= 0) return;
+    const chainRadius = this.mobilePortrait ? CONFIG.mobile.unleashChainRadius : CONFIG.unleash.chainRadius;
+    const chainDamage = this.mobilePortrait ? CONFIG.mobile.unleashChainDamage : CONFIG.unleash.chainDamage;
     const list = this.enemies.enemies.slice();
     for (const n of list) {
       if (n === source || visited.has(n)) continue;
       const dx = n.x - source.x, dy = n.y - source.y;
-      const rad = CONFIG.unleash.chainRadius + n.size / 2;
+      const rad = chainRadius + n.size / 2;
       if (dx * dx + dy * dy < rad * rad) {
         visited.add(n);
-        n.hp -= CONFIG.unleash.chainDamage;
+        n.hp -= chainDamage;
         n.hitFlash = CONFIG.enemies.hitFlashFrames;
         this.particles.spawnSparks(n.x, n.y, 4);
         if (n.hp <= 0) {
@@ -2320,7 +2370,8 @@ class Game {
 
           // Unleash chain reaction explosions on everything touched
           if (this.unleash.active) {
-            this.chainExplode(e, CONFIG.unleash.chainDepth, new Set([e]));
+            const chainDepth = this.mobilePortrait ? CONFIG.mobile.unleashChainDepth : CONFIG.unleash.chainDepth;
+            this.chainExplode(e, chainDepth, new Set([e]));
           }
 
           if (e.hp <= 0) this.killEnemy(e);

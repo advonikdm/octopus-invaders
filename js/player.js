@@ -176,18 +176,21 @@ class Player {
   shoot() {
     const tier = this.tier;
     const level = this.game.level;
-    const extraSpread = Math.min(0.35, CONFIG.upgrades.spreadPerLevel * level);
+    const mobile = this.game.mobilePortrait;
+    const spreadScale = mobile ? CONFIG.mobile.spreadScale : 1;
+    const extraSpread = Math.min(0.35, CONFIG.upgrades.spreadPerLevel * level) * spreadScale;
     const grid = SHIP_GRIDS[tier];
     const noseY = this.y - (grid.length * SHIP_CELL) / 2 + 4;
     const speeds = CONFIG.bullets.speeds;
     const unleash = this.game.unleash.active;
 
-    // Unleash mode: massive spread beams
+    // Unleash mode: massive spread beams (narrower bunch on portrait phones)
     if (unleash) {
       const count = CONFIG.unleash.beamCount;
+      const beamSpread = mobile ? CONFIG.mobile.unleashBeamSpread : CONFIG.unleash.beamSpread;
       for (let i = 0; i < count; i++) {
         const t = i / Math.max(1, count - 1) - 0.5;
-        const angle = -Math.PI / 2 + t * CONFIG.unleash.beamSpread;
+        const angle = -Math.PI / 2 + t * beamSpread;
         this.game.spawnBullet(this.x, noseY, angle, speeds[4], CONFIG.bullets.beamWidth, CONFIG.palette.white, CONFIG.bullets.beamDamage, false, 'beam');
       }
       this.game.audio.laser(4);
@@ -200,19 +203,19 @@ class Player {
       this.game.spawnBullet(this.x, noseY, angle, speeds[1], CONFIG.bullets.width, CONFIG.palette.cyan, CONFIG.bullets.damage, false, 'bullet');
     } else if (tier === 2) {
       // Tier 2: wider wings, dual cannons, green glow
-      const base = CONFIG.upgrades.tierSpread[2] + extraSpread;
+      const base = CONFIG.upgrades.tierSpread[2] * spreadScale + extraSpread;
       const off = 6;
       this.game.spawnBullet(this.x - off, noseY, -Math.PI / 2 - base, speeds[2], CONFIG.bullets.width, CONFIG.palette.green, CONFIG.bullets.damage, false, 'bullet');
       this.game.spawnBullet(this.x + off, noseY, -Math.PI / 2 + base, speeds[2], CONFIG.bullets.width, CONFIG.palette.green, CONFIG.bullets.damage, false, 'bullet');
     } else if (tier === 3) {
       // Tier 3: full delta wing, triple spread shot, gold glow
-      const base = CONFIG.upgrades.tierSpread[3] + extraSpread;
+      const base = CONFIG.upgrades.tierSpread[3] * spreadScale + extraSpread;
       for (const a of [-base, 0, base]) {
         this.game.spawnBullet(this.x, noseY, -Math.PI / 2 + a, speeds[3], CONFIG.bullets.width, CONFIG.palette.gold, CONFIG.bullets.damage, false, 'bullet');
       }
     } else {
       // Tier 4: final form, homing missiles + spread, white glow with rainbow edge shimmer
-      const base = CONFIG.upgrades.tierSpread[4] + extraSpread;
+      const base = CONFIG.upgrades.tierSpread[4] * spreadScale + extraSpread;
       const angles = [-base, -base * 0.5, base * 0.5, base];
       for (let i = 0; i < angles.length; i++) {
         const homing = (i === 1 || i === 2);

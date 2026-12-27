@@ -4,6 +4,8 @@
 
 ![OCTOPUS INVADERS — игровой процесс](docs/screenshot-gameplay.png)
 
+![OCTOPUS INVADERS — портретный режим смартфона](docs/screenshot-portrait.png)
+
 Вертикальный космический шутер на **vanilla JavaScript + HTML5 Canvas**: без библиотек, без сборки, без внешних ассетов. Все пиксельные осьминоги, корабль, фон, частицы, UI и звуки генерируются кодом.
 
 **Играть онлайн:** https://advonikdm.github.io/octopus-invaders/
@@ -40,6 +42,17 @@ OCTOPUS INVADERS — top-down вертикальный space shooter. Игрок
 - **Start screen** — пульсирующий title, pixel-art preview всех 4 типов осьминогов, «CLICK TO START».
 - **Pause** — ESC pause/resume overlay.
 - **Touch controls** — iPhone/iPad/Android: `touchstart` start/restart + continuous fire, `touchmove` steering, `touchend` stop fire.
+
+## Адаптация для смартфонов (портретный режим)
+
+На смартфоне в вертикальном режиме экран узкий: корабль имеет меньший диапазон горизонтального движения, а разлет снарядов относительно ширины экрана становится слишком большим — обычные spread-снаряды и unleash-пучок перекрывают почти весь экран и убивают всех врагов сразу. Поэтому при `isMobilePortrait()` (touch-устройство + portrait + ширина экрана ≤ 700px) включаются отдельные tuning-правила из `CONFIG.mobile`:
+
+- **Unleash beam spread сужен в 3.5 раза**: desktop `0.42 rad` → portrait `0.12 rad`. Пучок из 5 beam-снарядов имеет максимальное отклонение ±0.06 rad (desktop ±0.21 rad) и больше не перекрывает весь экран.
+- **Tier spread сужен**: `spreadScale = 0.45`; tier 4 на portrait имеет max deviation 0.162 rad (desktop 0.36 rad), tier 3 — 0.135 rad. Обычные spread-снаряды не сбивают всех врагов автоматически.
+- **Chain reaction уменьшен**: radius 65 (desktop 90), damage 20 (desktop 25), depth 2 (desktop 3). Соседний враг на расстоянии 100px на portrait не затрагивается chain-взрывом.
+- **Враги адаптированы к узкому экрану**: size ×0.85, speed +15%, hp ×1.15; wave margin 30 (desktop 60) — враги распределены шире относительно ширины экрана, а меньший размер делает попадания сложнее.
+- **UI portrait**: HUD font 16px monospace, title font автоматически уменьшается до 36px на ширине 390px, previews ×0.8, boss bar width `min(420, w-40)`, health/unleash bars `min(280, w-60)`, labels `TAP TO START` / `TAP TO RESTART` / `TAP TO RESUME`, короткий touch-hint.
+- **Touch controls**: `touchstart` start/restart + continuous fire, `touchmove` steering, `touchend` stop fire.
 
 ## Управление
 
@@ -117,7 +130,8 @@ Scripts are classic `<script>` tags loaded in dependency order (`config > audio 
 - `node --check` всех 8 JS-файлов — OK.
 - HTTP 200 для всех файлов на локальном сервере `:3001`.
 - Headless Chrome smoke-тест (file:// и hosted GitHub Pages): меню → клик/touch start → score 21, 8 врагов, 10 пуль, 140 частиц, audio running; ESC pause/resume; medium split → 2 baby + orb; orb collect → unleash 5s; chain reaction hp 30→5; boss level 5 (hp 680, 8 tentacle tips); unleash beams; tier 4 homing missiles; hit feedback (`hitFlash=3`, `-10`, `vy=-60`); background stars/nebula/planet move downward; comet vx/vy positive; gameover/restart; touch start/move/end.
-- GitHub Pages: status `built`, URL отвечает 200, content 83 804 bytes, один inline `<script>`, внешних `src=` — 0.
+- GitHub Pages: status `built`, URL отвечает 200; hosted страница мульти-файловая — 8 внешних скриптов (`js/config.js` … `js/game.js`), `css/styles.css` и `OCTOPUS_INVADERS.html` тоже 200.
+- Portrait mobile smoke-тест (Chrome headless 390×844 + touch emulation): `mobilePortrait=true`, `touchUI=true`; unleash beams 5 шт., max deviation 0.06 rad (desktop 0.21 rad); tier 4 max deviation 0.162 rad; chain neighbor на 100px не задет (hp unchanged); boss size 127.5, hp 782, tentacle tips 8; UI metrics: title 316px, boss bar 350px, health bar 280px — всё помещается в 390px; touch start/move/end работает.
 
 ## Лицензия
 

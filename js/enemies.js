@@ -143,7 +143,7 @@ class EnemyManager {
 
     if (bossLevel) {
       // Mini-swarm of fast small octopi rushes in right before the boss wave
-      const margin = 60;
+      const margin = this.game.mobilePortrait ? CONFIG.mobile.waveMargin : 60;
       for (let i = 0; i < CONFIG.waves.rushCount; i++) {
         const x = margin + (i / Math.max(1, CONFIG.waves.rushCount - 1)) * (w - margin * 2);
         this.waveQueue.push({
@@ -166,7 +166,7 @@ class EnemyManager {
     for (let wi = 0; wi < CONFIG.waves.wavesPerLevel; wi++) {
       const pattern = patterns[(level + wi) % patterns.length];
       const count = Math.min(CONFIG.waves.maxCount, CONFIG.waves.baseCount + level * CONFIG.waves.countPerLevel);
-      const margin = 60;
+      const margin = this.game.mobilePortrait ? CONFIG.mobile.waveMargin : 60;
       for (let i = 0; i < count; i++) {
         let type = 'small';
         if (i % 5 === 4) type = 'medium';
@@ -194,13 +194,15 @@ class EnemyManager {
   }
 
   makeEnemy(type, x, delay, params) {
+    const mobile = this.game.mobilePortrait;
     const sizes = CONFIG.enemies.sizes;
-    const size = sizes[type];
+    const size = sizes[type] * (mobile ? CONFIG.mobile.enemyScale : 1);
     const stats = CONFIG.enemies[type];
-    const speedScale = 1 + this.level * CONFIG.enemies.levelSpeedScale;
-    const hp = type === 'boss'
+    const speedScale = 1 + this.level * CONFIG.enemies.levelSpeedScale + (mobile ? CONFIG.mobile.enemySpeedBonus : 0);
+    const hpBase = type === 'boss'
       ? CONFIG.enemies.boss.hp + Math.floor(this.level / CONFIG.boss.everyLevels) * 80
       : stats.hp;
+    const hp = hpBase * (mobile ? CONFIG.mobile.enemyHpScale : 1);
     const speed = stats.speed * speedScale;
     return {
       type, x, y: -size, size, hp, maxHp: hp, color: stats.color,
@@ -223,7 +225,7 @@ class EnemyManager {
   /** Spawn a baby octopus directly (used when a medium octopus splits on death). */
   spawnBaby(x, y, offset) {
     const stats = CONFIG.enemies.baby;
-    const speedScale = 1 + this.level * CONFIG.enemies.levelSpeedScale;
+    const speedScale = 1 + this.level * CONFIG.enemies.levelSpeedScale + (this.game.mobilePortrait ? CONFIG.mobile.enemySpeedBonus : 0);
     const baby = this.makeEnemy('baby', x + offset, 0, { amp: 14, freq: 0.08, phase: Math.random() * Math.PI * 2 });
     baby.y = y;
     baby.speed = stats.speed * speedScale;
@@ -271,9 +273,10 @@ class EnemyManager {
     const dy = player.y - bottomY;
     const baseAng = Math.atan2(dy, dx);
     const tips = [];
+    const reach = cfg.tentacleReach * (this.game.mobilePortrait ? CONFIG.mobile.enemyScale : 1);
     for (let i = 0; i < 8; i++) {
       const ang = baseAng + (i - 3.5) * 0.17;
-      const len = cfg.tentacleReach * (0.62 + 0.38 * Math.sin(e.age * 3.2 + i * 1.1));
+      const len = reach * (0.62 + 0.38 * Math.sin(e.age * 3.2 + i * 1.1));
       tips.push({ x: e.x + Math.cos(ang) * len, y: bottomY + Math.sin(ang) * len });
     }
     e.tentacleTips = tips;

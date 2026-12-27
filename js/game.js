@@ -44,6 +44,10 @@ class Game {
     this.canvas.height = window.innerHeight;
     this.ctx.imageSmoothingEnabled = false;
 
+    // Mobile portrait adaptation flags (touch device + portrait + phone-width screen)
+    this.touchUI = isTouchDevice();
+    this.mobilePortrait = isMobilePortrait();
+
     // Offscreen scene canvas for chromatic aberration compositing
     this.sceneCanvas = document.createElement('canvas');
     this.sceneCtx = this.sceneCanvas.getContext('2d');
@@ -165,6 +169,8 @@ class Game {
     this.sceneCanvas.width = w;
     this.sceneCanvas.height = h;
     this.sceneCtx.imageSmoothingEnabled = false;
+    this.touchUI = isTouchDevice();
+    this.mobilePortrait = isMobilePortrait();
     this.background.resize(w, h);
     this.player.x = Math.max(24, Math.min(w - 24, this.player.x));
     this.player.y = Math.max(40, Math.min(h - 150, this.player.y));
@@ -316,14 +322,16 @@ class Game {
       this.audio.explosion(source.size);
     }
     if (depth <= 0) return;
+    const chainRadius = this.mobilePortrait ? CONFIG.mobile.unleashChainRadius : CONFIG.unleash.chainRadius;
+    const chainDamage = this.mobilePortrait ? CONFIG.mobile.unleashChainDamage : CONFIG.unleash.chainDamage;
     const list = this.enemies.enemies.slice();
     for (const n of list) {
       if (n === source || visited.has(n)) continue;
       const dx = n.x - source.x, dy = n.y - source.y;
-      const rad = CONFIG.unleash.chainRadius + n.size / 2;
+      const rad = chainRadius + n.size / 2;
       if (dx * dx + dy * dy < rad * rad) {
         visited.add(n);
-        n.hp -= CONFIG.unleash.chainDamage;
+        n.hp -= chainDamage;
         n.hitFlash = CONFIG.enemies.hitFlashFrames;
         this.particles.spawnSparks(n.x, n.y, 4);
         if (n.hp <= 0) {
@@ -397,7 +405,8 @@ class Game {
 
           // Unleash chain reaction explosions on everything touched
           if (this.unleash.active) {
-            this.chainExplode(e, CONFIG.unleash.chainDepth, new Set([e]));
+            const chainDepth = this.mobilePortrait ? CONFIG.mobile.unleashChainDepth : CONFIG.unleash.chainDepth;
+            this.chainExplode(e, chainDepth, new Set([e]));
           }
 
           if (e.hp <= 0) this.killEnemy(e);

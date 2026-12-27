@@ -12,8 +12,9 @@ class UI {
   drawHUD(ctx) {
     const ui = CONFIG.ui;
     const w = this.game.canvas.width;
+    const font = this.game.mobilePortrait ? CONFIG.mobile.hudFont : ui.font;
     ctx.save();
-    ctx.font = ui.font;
+    ctx.font = font;
     ctx.textBaseline = 'alphabetic';
     ctx.shadowBlur = 6;
 
@@ -42,7 +43,7 @@ class UI {
     const ui = CONFIG.ui;
     const w = this.game.canvas.width;
     const h = this.game.canvas.height;
-    const barW = ui.healthBarWidth;
+    const barW = Math.min(ui.healthBarWidth, w - 60);
     const barH = ui.healthBarHeight;
     const x = w / 2 - barW / 2;
     const y = h - ui.healthBarBottomOffset - barH;
@@ -73,7 +74,7 @@ class UI {
     const ui = CONFIG.ui;
     const w = this.game.canvas.width;
     const h = this.game.canvas.height;
-    const barW = ui.healthBarWidth;
+    const barW = Math.min(ui.healthBarWidth, w - 60);
     const barH = ui.unleashBarHeight;
     const healthY = h - ui.healthBarBottomOffset - ui.healthBarHeight;
     const y = healthY - 24;
@@ -105,7 +106,7 @@ class UI {
     if (!boss || boss.hp <= 0) return;
     const cfg = CONFIG.boss;
     const w = this.game.canvas.width;
-    const barW = cfg.barWidth;
+    const barW = Math.min(cfg.barWidth, w - 40);
     const barH = cfg.barHeight;
     const x = w / 2 - barW / 2;
     const y = cfg.barY;
@@ -146,21 +147,23 @@ class UI {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
 
-    // Pulsing glow title
+    // Pulsing glow title (font shrinks on narrow portrait screens so it fits)
     const pulse = 0.5 + 0.5 * Math.sin(time * 2.4);
-    ctx.font = ui.titleFont;
+    const titleSize = Math.max(20, Math.min(56, Math.floor((w - 40) / (16 * 0.6))));
+    ctx.font = 'bold ' + titleSize + 'px monospace';
     ctx.fillStyle = CONFIG.palette.cyan;
     ctx.shadowColor = CONFIG.palette.cyan;
     ctx.shadowBlur = 14 + pulse * 18;
     ctx.fillText('OCTOPUS INVADERS', w / 2, h * 0.24);
 
-    // All 4 octopus types as pixel-art previews
+    // All 4 octopus types as pixel-art previews (scaled down on portrait phones)
     const previewY = h * 0.48;
+    const previewScale = this.game.mobilePortrait ? CONFIG.mobile.previewScale : 1;
     const previews = [
-      { type: 'small', size: 56, fx: 0.24, color: CONFIG.enemies.small.color },
-      { type: 'medium', size: 76, fx: 0.44, color: CONFIG.enemies.medium.color },
-      { type: 'baby', size: 40, fx: 0.62, color: CONFIG.enemies.baby.color },
-      { type: 'boss', size: 110, fx: 0.80, color: CONFIG.enemies.boss.color },
+      { type: 'small', size: 56 * previewScale, fx: 0.24, color: CONFIG.enemies.small.color },
+      { type: 'medium', size: 76 * previewScale, fx: 0.44, color: CONFIG.enemies.medium.color },
+      { type: 'baby', size: 40 * previewScale, fx: 0.62, color: CONFIG.enemies.baby.color },
+      { type: 'boss', size: 110 * previewScale, fx: 0.80, color: CONFIG.enemies.boss.color },
     ];
     const variant = Math.floor(time * 4) % 2;
     for (const p of previews) {
@@ -185,14 +188,17 @@ class UI {
     ctx.shadowColor = CONFIG.palette.gold;
     ctx.shadowBlur = 10;
     ctx.globalAlpha = alpha;
-    ctx.fillText('CLICK TO START', w / 2, h * 0.80);
+    ctx.fillText(this.game.touchUI ? 'TAP TO START' : 'CLICK TO START', w / 2, h * 0.80);
 
     // Controls hint
     ctx.globalAlpha = 0.8;
-    ctx.font = '15px monospace';
+    ctx.font = this.game.mobilePortrait ? CONFIG.mobile.subtitleFont : '15px monospace';
     ctx.fillStyle = CONFIG.palette.cyan;
     ctx.shadowBlur = 4;
-    ctx.fillText('Hold left click to fire · ESC to pause · survive the octopus waves', w / 2, h * 0.87);
+    const hint = this.game.touchUI
+      ? 'Touch: drag to steer · hold to fire'
+      : 'Hold left click to fire · ESC to pause · survive the octopus waves';
+    ctx.fillText(hint, w / 2, h * 0.87);
     ctx.restore();
   }
 
@@ -213,7 +219,7 @@ class UI {
     ctx.fillStyle = CONFIG.palette.gold;
     ctx.shadowColor = CONFIG.palette.gold;
     ctx.shadowBlur = 8;
-    ctx.fillText('ESC TO RESUME', w / 2, h * 0.50);
+    ctx.fillText(this.game.touchUI ? 'TAP TO RESUME' : 'ESC TO RESUME', w / 2, h * 0.50);
     ctx.restore();
   }
 
@@ -247,7 +253,7 @@ class UI {
     ctx.fillStyle = CONFIG.palette.cyan;
     ctx.shadowColor = CONFIG.palette.cyan;
     ctx.shadowBlur = 10;
-    ctx.fillText('CLICK TO RESTART', w / 2, h * 0.72);
+    ctx.fillText(this.game.touchUI ? 'TAP TO RESTART' : 'CLICK TO RESTART', w / 2, h * 0.72);
     ctx.restore();
   }
 }

@@ -152,6 +152,23 @@ const CONFIG = {
     comboMax: 30,
   },
 
+  // ── Mobile portrait adaptation ──────────────────
+  mobile: {
+    portraitMaxWidth: 700,      // phone portrait width threshold
+    enemyScale: 0.85,           // smaller enemies on portrait phones (harder to hit)
+    enemySpeedBonus: 0.15,      // enemies move faster on portrait phones
+    enemyHpScale: 1.15,         // slightly tougher enemies on portrait phones
+    waveMargin: 30,             // enemies spread wider relative to narrow screen
+    spreadScale: 0.45,          // tier bullet spread narrowed on portrait phones
+    unleashBeamSpread: 0.12,    // 3.5× narrower than desktop 0.42 — bunch no longer covers screen
+    unleashChainRadius: 65,     // smaller chain reaction radius on portrait phones
+    unleashChainDamage: 20,
+    unleashChainDepth: 2,
+    hudFont: '16px monospace',
+    previewScale: 0.8,
+    subtitleFont: '14px monospace',
+  },
+
   // ── Screen shake / flash ────────────────────────
   shake: {
     base: 3,
@@ -162,3 +179,16 @@ const CONFIG = {
   },
   flash: { playerHitAlpha: 0.35, decay: 0.92 },
 };
+
+/** True on touch-capable devices (iPhone/iPad/Android phones). */
+function isTouchDevice() {
+  return ((navigator.maxTouchPoints || 0) > 0) ||
+    (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+}
+
+/** True on touch devices held in portrait orientation with phone-width screen. */
+function isMobilePortrait() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  return isTouchDevice() && w <= CONFIG.mobile.portraitMaxWidth && h > w;
+}
