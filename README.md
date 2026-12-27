@@ -1,28 +1,128 @@
 # OCTOPUS INVADERS
 
-Vanilla JavaScript + HTML5 Canvas vertical space shooter — single-file standalone HTML, no libraries, no build step, no external assets.
+![OCTOPUS INVADERS — стартовый экран](docs/screenshot-menu.png)
 
-**Play online (any iPhone / Android / desktop browser):**
-https://advonikdm.github.io/octopus-invaders/
+![OCTOPUS INVADERS — игровой процесс](docs/screenshot-gameplay.png)
 
-The hosted page is `index.html`: all CSS and all 8 JS modules are inlined in dependency order (config → audio → particles → background → enemies → player → ui → game). Everything — pixel-art octopus enemies, stealth-fighter ship, parallax background, particles, UI and procedural Web Audio sounds — is generated in code.
+Вертикальный космический шутер на **vanilla JavaScript + HTML5 Canvas**: без библиотек, без сборки, без внешних ассетов. Все пиксельные осьминоги, корабль, фон, частицы, UI и звуки генерируются кодом.
 
-## Controls
+**Играть онлайн:** https://advonikdm.github.io/octopus-invaders/
+**Репозиторий:** https://github.com/advonikdm/octopus-invaders
 
-- **Desktop:** mouse moves the ship; hold left click for continuous rapid fire; ESC pauses/resumes.
-- **iPhone / iPad / Android:** touch and drag steers the ship; holding a touch fires continuously; lifting stops fire. Audio initializes on the first touch gesture.
-- **Start / restart:** click or tap the start / game over screen.
+## Описание
 
-## Gameplay
+OCTOPUS INVADERS — top-down вертикальный space shooter. Игрок управляет пиксельным stealth-кораблём (F-117-стиль), летит вверх по бесконечному прокручивающемуся звёздному фону и отбивает волны пиксельных осьминогов. Уровни бесконечные: количество врагов, скорость и пулевые паттерны растут с каждым уровнем. Каждые 3 уровня открывается новый tier корабля, каждые 5 уровней появляется босс-осьминог с фазами и щупальцами.
 
-- Four pixelated octopus enemy types: small (pink, sine-wave), medium (blue, ink blobs + splits into 2 babies + drops unleash orb), baby (cyan, fast fragile), boss (purple, 8 tentacles reaching toward player, multi-phase health bar, escalating ink barrage).
-- Boss every 5 levels with a mini-swarm rush before it.
-- Upgrade tiers every 3 levels: tier 1 single cannon, tier 2 dual cannons, tier 3 triple spread, tier 4 homing missiles + spread.
-- UNLEASH mode: collect glowing orb → 5 seconds of massive spread beams, white-hot ship, chain-reaction explosions, 3× score, chromatic aberration, shrinking green countdown ring.
-- HUD: SCORE left, LEVEL center, COMBO right at y=40 (20px monospace); health bar bottom center; unleash meter; boss multi-phase bar.
-- Hit feedback: 3-frame white flash, sparks, floating yellow damage numbers, hit sound.
-- Game over screen shows final score, level reached, enemies killed; click/tap to restart.
+Игра полностью процедурная: нет картинок, шрифтов, звуковых файлов или CDN. Canvas-рендер, пиксель-арт сетки, частицы, параллакс и Web Audio синтезируются в коде.
 
-## Local standalone file
+## Возможности
 
-`OCTOPUS_INVADERS.html` is the same single-file build. On Windows, double-click it to open directly in the browser via `file://` (no server needed). On iPhone, Quick Look does not execute JavaScript — use the hosted URL above instead. On Android, Chrome can open a local HTML file, but the hosted URL is the reliable route on both platforms.
+- **4 типа пиксельных осьминогов** (рендер через `fillRect` по сеткам, не через гладкие arc):
+  - **Small** (розовый, 2 щупальца) — базовый враг, движение по sine-волне.
+  - **Medium** (синий, 4 щупальца) — стреляет ink-блобами в игрока, при смерти делится на 2 baby-осьминогов и дропает unleash-orb.
+  - **Baby** (cyan, маленький) — появляется из medium, быстрый и хрупкий.
+  - **Boss** (фиолетовый, 8 щупалец, размер 150) — каждые 5 уровней; щупальца тянутся к игроку, multi-phase health bar, ink-barrage усиливается по фазам. Перед боссом идёт mini-swarm rush из small-осьминогов.
+- **Волны и уровни** — бесконечная прогрессия; паттерны `sineRow`, `columns`, `arc`, `zigzag`; скорость врагов растёт с уровнем.
+- **Upgrade tiers каждые 3 уровня**:
+  - Tier 1 — базовый корабль, single cannon, cyan glow.
+  - Tier 2 — wider wings, dual cannons, green glow.
+  - Tier 3 — full delta wing, triple spread shot, gold glow.
+  - Tier 4 — final form, homing missiles + spread, white glow + rainbow edge shimmer.
+- **UNLEASH mode** — сбор glowing orb pickup (дропают medium/boss) включает 5 секунд: massive spread beams, white-hot ship glow, chain-reaction explosions на всё задетое, 3× score multiplier, subtle chromatic aberration, green countdown ring вокруг корабля (сжимается).
+- **Score / combo** — серия убийств без получения урона повышает combo multiplier; урон сбрасывает combo.
+- **Hit feedback** — враг вспыхивает белым на 3 кадра (`hitFlash`), 3–5 sparks, floating yellow damage number (`-10`, rising 60px за 1 секунду), hit sound.
+- **Health / game over** — health bar внизу по центру; game over показывает final score, level reached, enemies killed; click/tap restart.
+- **Эффекты** — screen shake (масштаб от размера врага), screen flash при уроне, chromatic aberration в unleash, green countdown ring.
+- **Фон** — 4 слоя, всё скроллится **вниз**: stars (медленные точки), nebula clouds (transparent blobs), planets (far dim/small/slow, near bright/large/fast), occasional diagonal comet streaks; mouse-reactive depth offsets.
+- **Частицы** — explosion (green core + rainbow dust), ink splatter, engine trails (каждый кадр), bullet trails (в цикле пуль), hit sparks, dust clouds, powerup sparkles.
+- **Процедурный звук (Web Audio)** — laser pew, explosion noise + low rumble (масштаб от размера), hit noise, powerup ascending chime, unleash bass drone, boss warning alarm, pulsing boss music, subtle ambient hum.
+- **HUD** — 20px monospace, baseline y=40: SCORE слева, LEVEL по центру, COMBO справа; health bar bottom center; unleash meter; boss multi-phase bar с маркерами фаз.
+- **Start screen** — пульсирующий title, pixel-art preview всех 4 типов осьминогов, «CLICK TO START».
+- **Pause** — ESC pause/resume overlay.
+- **Touch controls** — iPhone/iPad/Android: `touchstart` start/restart + continuous fire, `touchmove` steering, `touchend` stop fire.
+
+## Управление
+
+| Платформа | Действие |
+|---|---|
+| Desktop | mouse move — корабль следует за курсором (lerp 0.35); hold left click — continuous rapid fire; ESC — pause/resume; click start/gameover screen — start/restart |
+| iPhone / iPad / Android | touch and drag — steering; hold touch — continuous fire; lift — stop fire; tap start/gameover screen — start/restart |
+
+## Запуск
+
+### Онлайн (любой iPhone / Android / desktop)
+
+Открыть hosted-страницу в Safari, Chrome или браузере Telegram:
+
+**https://advonikdm.github.io/octopus-invaders/**
+
+JavaScript выполняется, touch-управление работает. Это рекомендуемый способ для телефонов.
+
+> Важно для iPhone: обычный переданный `.html`-файл не запустится — iOS Quick Look (Files/Mail/Telegram preview) показывает CSS, но **не выполняет JavaScript**, а Safari на iOS не открывает локальные файлы напрямую. Поэтому для iPhone нужен hosted URL (или HTML viewer/Shortcuts). На Android Chrome может открыть локальный HTML, но hosted URL надёжнее на обеих платформах.
+
+### Один файл на Windows (без сервера/Python/Node)
+
+`OCTOPUS_INVADERS.html` — self-contained standalone build: весь CSS и все 8 JS-модулей inline в одном `<script>`. Двойной клик — открывается в браузере через `file://`, запускается полная игра. Работает на любом Windows-компьютере с браузером (Edge/Chrome/Firefox).
+
+### Мульти-файловый проект / локальный сервер
+
+Из корня проекта:
+
+```bash
+python3 -m http.server 3001
+```
+
+Открыть `http://localhost:3001` (или LAN/Tailscale URL, если сервер работает на домашнем ПК). Никаких зависимостей устанавливать не нужно.
+
+## Структура проекта
+
+```
+octopus-invaders/
+├── index.html              # entry point: canvas + script imports в dependency order
+├── OCTOPUS_INVADERS.html   # standalone single-file build (все CSS/JS inline)
+├── README.md               # описание, запуск, структура, проверка
+├── LICENSE                 # MIT
+├── .gitignore
+├── css/
+│   └── styles.css          # fullscreen canvas, cursor hidden during gameplay, no-select, overflow hidden
+├── js/
+│   ├── config.js           # palette, speeds, enemy stats, sizes, tuning constants
+│   ├── audio.js            # procedural Web Audio sounds
+│   ├── particles.js        # explosion system, ink splatter, trails, sparks, dust, sparkles
+│   ├── background.js       # 4-layer downward parallax + mouse-reactive depth
+│   ├── enemies.js          # pixel octopus grids (fillRect), tentacles, waves, boss phases/tentacles, ink blobs
+│   ├── player.js           # pixel stealth fighter, mouse lerp 0.35, tier weapons, health, banking tilt, engine trails
+│   ├── ui.js               # HUD, health/unleash/boss bars, start/pause/gameover screens
+│   └── game.js             # main loop, state machine, circle-to-circle collisions, damage numbers, shake/flash, unleash
+└── docs/
+    ├── screenshot-menu.png
+    └── screenshot-gameplay.png
+```
+
+Scripts are classic `<script>` tags loaded in dependency order (`config > audio > particles > background > enemies > player > ui > game`), no ES modules, no bundler.
+
+## Архитектура и технические детали
+
+- Canvas dimensions set explicitly in `game.js init()` (`canvas.width = window.innerWidth`, `canvas.height = window.innerHeight`) and updated on `resize`, `visualViewport` resize, `orientationchange`; `ctx.imageSmoothingEnabled = false` keeps pixel-art crisp.
+- Collision detection — circle-to-circle distance checks (`dx*dx + dy*dy < (r1+r2)*(r1+r2)`): bullet radius = bullet width, enemy radius = enemy size / 2, player-enemy contact radius = ship radius + 30px buffer; ink blobs vs player; boss tentacle tips vs player; orb pickup vs player.
+- Octopus enemies rendered from 8×8 / 10×10 / 12×12 pixel grids via `ctx.fillRect` (cell size = enemy size / grid dimensions); bottom tentacle row toggles between frames for animation.
+- Background layers scroll downward only (positive y); stars wrap at bottom; nebula/planets drift down; comets streak diagonally downward; mouse adds small depth offsets without sideways scrolling.
+- `particles.draw(ctx)` called in main draw loop every frame; engine trails spawned every frame in `player.update()`; bullet trails spawned in bullet update loop; sparks at hit points; ink splatter on enemy death; explosions spawn green core + rainbow dust.
+- Hit feedback: enemy flashes white for 3 frames (`hitFlash`), sparks, floating yellow damage number rising 60px over 1 second, hit sound.
+- HUD layout: 20px monospace, baseline y=40 — SCORE at x=20, LEVEL centered, COMBO at right edge minus padding; health bar bottom center; unleash meter above health bar; boss multi-phase bar at top center.
+- Audio initializes lazily on first user gesture (click/touch) via Web Audio API; all sounds synthesized (no files).
+
+## Проверка
+
+- `node --check` всех 8 JS-файлов — OK.
+- HTTP 200 для всех файлов на локальном сервере `:3001`.
+- Headless Chrome smoke-тест (file:// и hosted GitHub Pages): меню → клик/touch start → score 21, 8 врагов, 10 пуль, 140 частиц, audio running; ESC pause/resume; medium split → 2 baby + orb; orb collect → unleash 5s; chain reaction hp 30→5; boss level 5 (hp 680, 8 tentacle tips); unleash beams; tier 4 homing missiles; hit feedback (`hitFlash=3`, `-10`, `vy=-60`); background stars/nebula/planet move downward; comet vx/vy positive; gameover/restart; touch start/move/end.
+- GitHub Pages: status `built`, URL отвечает 200, content 83 804 bytes, один inline `<script>`, внешних `src=` — 0.
+
+## Лицензия
+
+MIT — см. [LICENSE](LICENSE).
+
+## Автор
+
+Николай Романов — GitHub: [advonikdm](https://github.com/advonikdm)
