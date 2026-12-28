@@ -43,11 +43,12 @@ body.playing canvas#game-canvas {
   cursor: none;
 }
 
-  </style>
+</style>
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
-  <!-- Single-file standalone build: modules inlined in dependency order config > audio > particles > background > enemies > player > ui > game -->
+
+  <!-- Script imports in dependency order: config > audio > particles > background > enemies > player > ui > game -->
   <script>
 /**
  * config.js — Central tuning table for OCTOPUS INVADERS.
@@ -256,7 +257,6 @@ function isMobilePortrait() {
   const h = window.innerHeight;
   return isTouchDevice() && w <= CONFIG.mobile.portraitMaxWidth && h > w;
 }
-
 
 /**
  * audio.js — Procedural Web Audio sounds (no external files).
@@ -530,7 +530,6 @@ class AudioSys {
   }
 }
 
-
 /**
  * particles.js — Full particle system for OCTOPUS INVADERS.
  * Responsibility: explosions (green core + rainbow dust), ink splatter, engine trails,
@@ -711,7 +710,6 @@ class ParticleSystem {
     ctx.restore();
   }
 }
-
 
 /**
  * background.js — 4-layer vertical parallax background for OCTOPUS INVADERS.
@@ -959,7 +957,6 @@ class Background {
     ctx.restore();
   }
 }
-
 
 /**
  * enemies.js — Pixelated octopus enemy types, wave spawning, boss logic.
@@ -1423,7 +1420,6 @@ class EnemyManager {
   }
 }
 
-
 /**
  * player.js — Ship rendering, mouse tracking, weapons, upgrade tiers, health, engine trail spawning.
  * Responsibility: pixel-art stealth fighter ship (F-117 style, grid fillRect), mouse lerp 0.35,
@@ -1732,7 +1728,6 @@ class Player {
   }
 }
 
-
 /**
  * ui.js — HUD and screen overlays for OCTOPUS INVADERS.
  * Responsibility: HUD (20px monospace, y=40 baseline: SCORE left, LEVEL center, COMBO right),
@@ -1937,9 +1932,18 @@ class UI {
     ctx.restore();
   }
 
+  pauseButtonRect() {
+    const w = this.game.canvas.width;
+    const h = this.game.canvas.height;
+    const bw = Math.min(220, w - 60);
+    const bh = 56;
+    return { x: w / 2 - bw / 2, y: h * 0.50 - bh / 2, w: bw, h: bh };
+  }
+
   drawPause(ctx) {
     const w = this.game.canvas.width;
     const h = this.game.canvas.height;
+    const rect = this.pauseButtonRect();
     ctx.save();
     ctx.fillStyle = 'rgba(13,17,23,0.55)';
     ctx.fillRect(0, 0, w, h);
@@ -1949,12 +1953,34 @@ class UI {
     ctx.fillStyle = CONFIG.palette.cyan;
     ctx.shadowColor = CONFIG.palette.cyan;
     ctx.shadowBlur = 16;
-    ctx.fillText('PAUSED', w / 2, h * 0.40);
-    ctx.font = '20px monospace';
+    ctx.fillText('PAUSED', w / 2, h * 0.38);
+
+    // Pause button: visible on screen, tapping it resumes the game
+    ctx.fillStyle = 'rgba(255,255,255,0.10)';
+    ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+    ctx.strokeStyle = CONFIG.palette.gold;
+    ctx.lineWidth = 3;
+    ctx.shadowColor = CONFIG.palette.gold;
+    ctx.shadowBlur = 12;
+    ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 24px monospace';
     ctx.fillStyle = CONFIG.palette.gold;
     ctx.shadowColor = CONFIG.palette.gold;
-    ctx.shadowBlur = 8;
-    ctx.fillText(this.game.touchUI ? 'TAP TO RESUME' : 'ESC TO RESUME', w / 2, h * 0.50);
+    ctx.shadowBlur = 10;
+    ctx.fillText('Пауза', w / 2, rect.y + rect.h / 2);
+
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = '16px monospace';
+    ctx.fillStyle = CONFIG.palette.cyan;
+    ctx.shadowColor = CONFIG.palette.cyan;
+    ctx.shadowBlur = 6;
+    ctx.fillText(
+      this.game.touchUI ? 'Нажми «Пауза», чтобы продолжить' : 'ESC или «Пауза» — продолжить',
+      w / 2,
+      h * 0.64
+    );
     ctx.restore();
   }
 
@@ -1992,7 +2018,6 @@ class UI {
     ctx.restore();
   }
 }
-
 
 /**
  * game.js — Main game loop, state machine (menu/playing/paused/gameover), collision detection,
@@ -2102,9 +2127,10 @@ class Game {
       } else if (this.state === 'playing') {
         this.firing = true;
       } else if (this.state === 'paused') {
-        this.state = 'playing';
-        document.body.classList.add('playing');
-        this.firing = true;
+        if (this.isPointInPauseButton(e.clientX, e.clientY)) {
+          this.resumeGame();
+          this.firing = false;
+        }
       }
     });
     window.addEventListener('mouseup', (e) => {
@@ -2113,11 +2139,16 @@ class Game {
 
     // Touch controls for iPhone/iPad Safari: touchstart starts/fires, touchmove steers, touchend stops
     const touchPoint = (e) => {
-      const t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]);
+      const t = (e.changedTouches && e.changedTouches[0]) || (e.touches && e.touches[0]);
       return t ? { x: t.clientX, y: t.clientY } : null;
     };
     this.canvas.addEventListener('touchstart', (e) => {
       e.preventDefault();
+      // Three fingers on screen during play -> pause; pause button appears
+      if (this.state === 'playing' && e.touches.length >= 3) {
+        this.pauseGame();
+        return;
+      }
       const pt = touchPoint(e);
       if (pt) { this.mouseX = pt.x; this.mouseY = pt.y; }
       this.audio.init();
@@ -2127,9 +2158,10 @@ class Game {
       } else if (this.state === 'playing') {
         this.firing = true;
       } else if (this.state === 'paused') {
-        this.state = 'playing';
-        document.body.classList.add('playing');
-        this.firing = true;
+        if (pt && this.isPointInPauseButton(pt.x, pt.y)) {
+          this.resumeGame();
+          this.firing = false;
+        }
       }
     }, { passive: false });
     this.canvas.addEventListener('touchmove', (e) => {
@@ -2147,17 +2179,32 @@ class Game {
     window.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       if (this.state === 'playing') {
-        this.state = 'paused';
-        this.firing = false;
-        document.body.classList.remove('playing');
+        this.pauseGame();
       } else if (this.state === 'paused') {
-        this.state = 'playing';
-        document.body.classList.add('playing');
+        this.resumeGame();
       }
     });
 
     this.loop = this.loop.bind(this);
     requestAnimationFrame(this.loop);
+  }
+
+  pauseGame() {
+    if (this.state !== 'playing') return;
+    this.state = 'paused';
+    this.firing = false;
+    document.body.classList.remove('playing');
+  }
+
+  resumeGame() {
+    if (this.state !== 'paused') return;
+    this.state = 'playing';
+    document.body.classList.add('playing');
+  }
+
+  isPointInPauseButton(x, y) {
+    const rect = this.ui.pauseButtonRect();
+    return x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h;
   }
 
   resize() {

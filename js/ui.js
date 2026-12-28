@@ -202,9 +202,18 @@ class UI {
     ctx.restore();
   }
 
+  pauseButtonRect() {
+    const w = this.game.canvas.width;
+    const h = this.game.canvas.height;
+    const bw = Math.min(220, w - 60);
+    const bh = 56;
+    return { x: w / 2 - bw / 2, y: h * 0.50 - bh / 2, w: bw, h: bh };
+  }
+
   drawPause(ctx) {
     const w = this.game.canvas.width;
     const h = this.game.canvas.height;
+    const rect = this.pauseButtonRect();
     ctx.save();
     ctx.fillStyle = 'rgba(13,17,23,0.55)';
     ctx.fillRect(0, 0, w, h);
@@ -214,12 +223,34 @@ class UI {
     ctx.fillStyle = CONFIG.palette.cyan;
     ctx.shadowColor = CONFIG.palette.cyan;
     ctx.shadowBlur = 16;
-    ctx.fillText('PAUSED', w / 2, h * 0.40);
-    ctx.font = '20px monospace';
+    ctx.fillText('PAUSED', w / 2, h * 0.38);
+
+    // Pause button: visible on screen, tapping it resumes the game
+    ctx.fillStyle = 'rgba(255,255,255,0.10)';
+    ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+    ctx.strokeStyle = CONFIG.palette.gold;
+    ctx.lineWidth = 3;
+    ctx.shadowColor = CONFIG.palette.gold;
+    ctx.shadowBlur = 12;
+    ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 24px monospace';
     ctx.fillStyle = CONFIG.palette.gold;
     ctx.shadowColor = CONFIG.palette.gold;
-    ctx.shadowBlur = 8;
-    ctx.fillText(this.game.touchUI ? 'TAP TO RESUME' : 'ESC TO RESUME', w / 2, h * 0.50);
+    ctx.shadowBlur = 10;
+    ctx.fillText('Пауза', w / 2, rect.y + rect.h / 2);
+
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = '16px monospace';
+    ctx.fillStyle = CONFIG.palette.cyan;
+    ctx.shadowColor = CONFIG.palette.cyan;
+    ctx.shadowBlur = 6;
+    ctx.fillText(
+      this.game.touchUI ? 'Нажми «Пауза», чтобы продолжить' : 'ESC или «Пауза» — продолжить',
+      w / 2,
+      h * 0.64
+    );
     ctx.restore();
   }
 

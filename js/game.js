@@ -106,9 +106,10 @@ class Game {
       } else if (this.state === 'playing') {
         this.firing = true;
       } else if (this.state === 'paused') {
-        this.state = 'playing';
-        document.body.classList.add('playing');
-        this.firing = true;
+        if (this.isPointInPauseButton(e.clientX, e.clientY)) {
+          this.resumeGame();
+          this.firing = false;
+        }
       }
     });
     window.addEventListener('mouseup', (e) => {
@@ -117,11 +118,16 @@ class Game {
 
     // Touch controls for iPhone/iPad Safari: touchstart starts/fires, touchmove steers, touchend stops
     const touchPoint = (e) => {
-      const t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]);
+      const t = (e.changedTouches && e.changedTouches[0]) || (e.touches && e.touches[0]);
       return t ? { x: t.clientX, y: t.clientY } : null;
     };
     this.canvas.addEventListener('touchstart', (e) => {
       e.preventDefault();
+      // Three fingers on screen during play -> pause; pause button appears
+      if (this.state === 'playing' && e.touches.length >= 3) {
+        this.pauseGame();
+        return;
+      }
       const pt = touchPoint(e);
       if (pt) { this.mouseX = pt.x; this.mouseY = pt.y; }
       this.audio.init();
@@ -131,9 +137,10 @@ class Game {
       } else if (this.state === 'playing') {
         this.firing = true;
       } else if (this.state === 'paused') {
-        this.state = 'playing';
-        document.body.classList.add('playing');
-        this.firing = true;
+        if (pt && this.isPointInPauseButton(pt.x, pt.y)) {
+          this.resumeGame();
+          this.firing = false;
+        }
       }
     }, { passive: false });
     this.canvas.addEventListener('touchmove', (e) => {
@@ -151,17 +158,32 @@ class Game {
     window.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       if (this.state === 'playing') {
-        this.state = 'paused';
-        this.firing = false;
-        document.body.classList.remove('playing');
+        this.pauseGame();
       } else if (this.state === 'paused') {
-        this.state = 'playing';
-        document.body.classList.add('playing');
+        this.resumeGame();
       }
     });
 
     this.loop = this.loop.bind(this);
     requestAnimationFrame(this.loop);
+  }
+
+  pauseGame() {
+    if (this.state !== 'playing') return;
+    this.state = 'paused';
+    this.firing = false;
+    document.body.classList.remove('playing');
+  }
+
+  resumeGame() {
+    if (this.state !== 'paused') return;
+    this.state = 'playing';
+    document.body.classList.add('playing');
+  }
+
+  isPointInPauseButton(x, y) {
+    const rect = this.ui.pauseButtonRect();
+    return x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h;
   }
 
   resize() {

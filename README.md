@@ -8,6 +8,8 @@
 
 ![OCTOPUS INVADERS — защитная оболочка](docs/screenshot-shield.png)
 
+![OCTOPUS INVADERS — пауза](docs/screenshot-pause.png)
+
 Вертикальный космический шутер на **vanilla JavaScript + HTML5 Canvas**: без библиотек, без сборки, без внешних ассетов. Все пиксельные осьминоги, корабль, фон, частицы, UI и звуки генерируются кодом.
 
 **Играть онлайн:** https://advonikdm.github.io/octopus-invaders/
@@ -66,6 +68,17 @@ OCTOPUS INVADERS — top-down вертикальный space shooter. Игрок
 - **Столкновение защищённого корабля с врагом**: здоровье корабля остаётся прежним, а здоровье врага уменьшается на `collisionDamage=25` (cooldown 0.8s, hitFlash 3 кадра, sparks, floating `-25`). Если hp врага ≤ 0 — `killEnemy` (explosion, score/combo, medium split/boss orb). Boss body и tentacle tips тоже уменьшают hp boss, не нанося урон кораблю.
 - **5 секунд**: timer уменьшается каждый кадр; при 0 shield inactive, синий ring исчезает.
 - **Тряска экрана уменьшена в 2 раза**: base 1.5 (было 3), perSize 0.06 (было 0.12), max 13 (было 26), gameover 9 (было 18); hitPlayer shake 3 (было 6); shield block shake 1 (было 2).
+
+## Пауза (three-finger touch)
+
+- **Три пальца на экране во время игры** → пауза (`state='paused'`, `firing=false`); на экране появляется кнопка **«Пауза»** с золотой рамкой и подсказкой.
+- **Нажатие на кнопку «Пауза»** (touch или mouse) продолжает игру (`state='playing'`); нажатие вне кнопки оставляет паузу; ESC также ставит/снимает паузу.
+- Кнопка: `min(220, w-60) × 56`, центр `h*0.50`; label «Пауза»; на portrait 390px label 65.98px, subtitle 272.7px — помещается.
+- Проверено desktop 1258×622 и portrait 390×844 touch emulation: three-finger pause → paused; tap button → playing; tap outside → paused; ESC/mouse button работает.
+
+## Лидерборд — не реализован
+
+GitHub Pages (static hosting из репозитория) не поддерживает backend/database/server-side code; GitHub API для записи требует auth token (встраивать токен в клиент небезопасно); localStorage — per-device/per-origin, не общий лидерборд. Поэтому общий лидерборд нельзя хранить вместе с игрой по ссылке игры; по требованию пользователя лидерборд не реализован.
 
 ## Управление
 
@@ -146,6 +159,7 @@ Scripts are classic `<script>` tags loaded in dependency order (`config > audio 
 - GitHub Pages: status `built`, URL отвечает 200; hosted страница мульти-файловая — 8 внешних скриптов (`js/config.js` … `js/game.js`), `css/styles.css` и `OCTOPUS_INVADERS.html` тоже 200.
 - Portrait mobile smoke-тест (Chrome headless 390×844 + touch emulation): `mobilePortrait=true`, `touchUI=true`; unleash beams 5 шт., max deviation 0.06 rad (desktop 0.21 rad); tier 4 max deviation 0.162 rad; chain neighbor на 100px не задет (hp unchanged); boss size 127.5, hp 782, tentacle tips 8; UI metrics: title 316px, boss bar 350px, health bar 280px — всё помещается в 390px; touch start/move/end работает.
 - Shield smoke-тест: 5 consecutive bonuses → steps `yellowStreak` 1→2→3→4→0; shield active at 3 (timer 5, radius 38); health 40→100 at 5; ink blob blocked (health 100, blobs 0); shield collision enemy hp 30→5, health 100, enemy alive, hitFlash 3, damage `-25`; second collision kills enemy (enemies 0, killed 1, score 30, shake 3.66); boss collision hp 600→550, health 100; tentacle collision hp 600→575, health 100; expire inactive; ring pixel blue `[35,68,93,255]`; hitShake 3, gameOverShake 9.
+- Pause smoke-тест: desktop 1258×622 — three-finger touchStart → paused, firing false; tap outside button → paused; tap button → playing, firing false; ESC pause/resume; mouse button resume; mouse outside stays paused. Portrait 390×844 touch emulation — touchUI true, mobilePortrait true; three-finger pause → paused; tap button → playing; label «Пауза» 65.98px, subtitle 272.7px fits 390px.
 
 ## Лицензия
 
